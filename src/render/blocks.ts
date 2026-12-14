@@ -205,11 +205,20 @@ function repoTags(repo: Repo) {
   return tags;
 }
 
-export function projectList(c: Config, d: Data) {
+export function projectList(c: Config, d: Data): Repo[] {
   if (c.projects.source === "manual") {
-    return c.projects.repos.map((n) => d.all.find((r) => r.name === n)).filter((r): r is Repo => !!r);
+    return c.projects.repos
+      .map((n) => d.all.find((r) => r.name === n) ?? customRepo(c, n))
+      .filter((r): r is Repo => !!r);
   }
   return d.pins;
+}
+
+// Repositories added by URL, on any git host.
+function customRepo(c: Config, name: string): Repo | undefined {
+  const r = c.projects.custom?.find((x) => x.name === name);
+  if (!r) return undefined;
+  return { name: r.name, url: r.url, text: r.text, fork: false, stars: 0, language: r.language || null, topics: [], external: true };
 }
 
 export function projectView(c: Config, repo: Repo, index: number) {
@@ -256,12 +265,14 @@ export function card(ctx: Ctx, repo: Repo, index: number) {
     b.push(g);
     x += cw + 6;
   });
-  const label = String(repo.stars);
-  const sw = textWidth(label, 14, 600);
-  b.push(pop(
-    icon(i, "star", w - 24 - sw - 22, 188, 19, p.primary) + txt(w - 24, 203, label, 14, p.onSurfaceVariant, { weight: 600, anchor: "end" }),
-    d0 + 0.4,
-  ));
+  if (!repo.external) {
+    const label = String(repo.stars);
+    const sw = textWidth(label, 14, 600);
+    b.push(pop(
+      icon(i, "star", w - 24 - sw - 22, 188, 19, p.primary) + txt(w - 24, 203, label, 14, p.onSurfaceVariant, { weight: 600, anchor: "end" }),
+      d0 + 0.4,
+    ));
+  }
   return svg(w, h, b.join(""), v.title, c.motion);
 }
 

@@ -47,6 +47,7 @@ export interface Config {
   projects: {
     source: "pinned" | "manual";
     repos: string[];
+    custom: CustomRepo[];
     overrides: Record<string, Override>;
     empty: string;
     fork: string;
@@ -73,6 +74,13 @@ export interface Config {
   buttons: { items: LinkButton[]; card?: boolean };
 }
 
+export interface CustomRepo {
+  name: string;
+  url: string;
+  text: string;
+  language: string;
+}
+
 export interface Repo {
   name: string;
   url: string;
@@ -81,6 +89,7 @@ export interface Repo {
   stars: number;
   language: string | null;
   topics: string[];
+  external?: boolean; // outside GitHub: no star count
 }
 
 export interface Day {

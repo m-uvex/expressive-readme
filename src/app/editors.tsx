@@ -82,16 +82,59 @@ function Stack({ c, set, t }: Props) {
   );
 }
 
-// Projects
+// Git URL → https page URL and repo name. Accepts https, ssh and scp-style (git@host:owner/repo).
+export function parseRepoUrl(raw: string): { url: string; name: string } | null {
+  let s = raw.trim();
+  if (!s) return null;
+  const scp = /^[\w.-]+@([\w.-]+):(.+)$/.exec(s);
+  if (scp) s = `https://${scp[1]}/${scp[2]}`;
+  else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `https://${s}`;
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  const proto = ["http:", "https:", "ssh:", "git:", "git+ssh:"].includes(u.protocol) ? u.protocol : "";
+  if (!proto) return null;
+  const path = u.pathname.replace(/\/+$/, "").replace(/\.git$/, "");
+  const name = path.split("/").filter(Boolean).pop();
+  if (!name || !u.hostname) return null;
+  const scheme = proto === "http:" ? "http:" : "https:";
+  const host = scheme === "https:" && proto !== "http:" ? u.hostname : u.host; // ssh ports do not carry over to web
+  return { url: `${scheme}//${host}${path}`, name };
+}
+
 function Projects({ c, set, t, d }: Props) {
   const pr = c.projects;
   const up = (v: Partial<Config["projects"]>) => set((c) => ({ ...c, projects: { ...c.projects, ...v } }));
   const [open, setOpen] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
+  const [bad, setBad] = useState("");
   const list = projectList(c, d);
+  const custom = pr.custom ?? [];
+  const pool = [...d.all.map((r) => r.name), ...custom.map((r) => r.name)];
   const toggle = (name: string) => {
     const has = pr.repos.includes(name);
     if (!has && pr.repos.length >= 6) return;
     up({ repos: has ? pr.repos.filter((r) => r !== name) : [...pr.repos, name] });
+  };
+  const addCustom = () => {
+    const parsed = parseRepoUrl(url);
+    if (!parsed) return setBad(t.customBad);
+    if (pool.includes(parsed.name)) return setBad(t.customExists);
+    setBad("");
+    setUrl("");
+    const base = pr.source === "manual" ? pr.repos : list.map((r) => r.name);
+    up({
+      source: "manual",
+      custom: [...custom, { name: parsed.name, url: parsed.url, text: "", language: "" }],
+      repos: base.length < 6 ? [...base, parsed.name] : base,
+    });
+  };
+  const removeCustom = (name: string) => {
+    const { [name]: _gone, ...overrides } = pr.overrides;
+    up({ custom: custom.filter((r) => r.name !== name), repos: pr.repos.filter((r) => r !== name), overrides });
   };
   return (
     <>
@@ -105,14 +148,14 @@ function Projects({ c, set, t, d }: Props) {
       </Section>
       {pr.source === "manual" && (
         <Section title={t.pickRepos}>
-          {d.all.length ? (
+          {pool.length ? (
             <div className="chips-wrap">
-              {d.all.map((r) => {
-                const n = pr.repos.indexOf(r.name);
+              {pool.map((name) => {
+                const n = pr.repos.indexOf(name);
                 return (
-                  <motion.button key={r.name} type="button" layout className={`filter-chip${n >= 0 ? " on" : ""}`} onClick={() => toggle(r.name)} whileTap={{ scale: 0.92 }} transition={bouncy}>
+                  <motion.button key={name} type="button" layout className={`filter-chip${n >= 0 ? " on" : ""}`} onClick={() => toggle(name)} whileTap={{ scale: 0.92 }} transition={bouncy}>
                     {n >= 0 && <span className="chip-num">{n + 1}</span>}
-                    {r.name}
+                    {name}
                   </motion.button>
                 );
               })}
@@ -132,9 +175,29 @@ function Projects({ c, set, t, d }: Props) {
           onReorder={(repos: string[]) => up({ source: "manual", repos })}
         >
           {list.map((r, i) => (
-            <RepoRow key={r.name} repo={r} index={i} c={c} t={t} open={open === r.name} onToggle={() => setOpen(open === r.name ? null : r.name)} up={up} />
+            <RepoRow key={r.name} repo={r} index={i} c={c} t={t} open={open === r.name} onToggle={() => setOpen(open === r.name ? null : r.name)} up={up} onRemoveCustom={() => removeCustom(r.name)} />
           ))}
         </Reorder.Group>
+      </Section>
+      <Section title={t.customTitle}>
+        <div className="inline">
+          <input
+            className="row-input"
+            value={url}
+            placeholder={t.customPlaceholder}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setBad("");
+            }}
+            onKeyDown={(e) => e.key === "Enter" && addCustom()}
+            spellCheck={false}
+            autoCapitalize="off"
+            aria-label={t.customUrl}
+          />
+          <Button kind="tonal" icon="add" onClick={addCustom} disabled={!url.trim()}>{t.add}</Button>
+        </div>
+        {bad && <p className="note" style={{ color: "var(--error)" }}>{bad}</p>}
+        <p className="note">{t.customNote}</p>
       </Section>
       <Section>
         <Field label={t.emptyText} value={pr.empty} onChange={(empty) => up({ empty })} maxLength={60} />
@@ -144,12 +207,14 @@ function Projects({ c, set, t, d }: Props) {
   );
 }
 
-function RepoRow({ repo: r, index, c, t, open, onToggle, up }: { repo: Repo; index: number; c: Config; t: Dict; open: boolean; onToggle: () => void; up: (v: Partial<Config["projects"]>) => void }) {
+function RepoRow({ repo: r, index, c, t, open, onToggle, up, onRemoveCustom }: { repo: Repo; index: number; c: Config; t: Dict; open: boolean; onToggle: () => void; up: (v: Partial<Config["projects"]>) => void; onRemoveCustom: () => void }) {
   const controls = useDragControls();
   const pr = c.projects;
   const o = pr.overrides[r.name] ?? {};
   const v = projectView(c, r, index);
   const setO = (x: Partial<typeof o>) => up({ overrides: { ...pr.overrides, [r.name]: { ...o, ...x } } });
+  const cust = (pr.custom ?? []).find((x) => x.name === r.name);
+  const setC = (x: Partial<NonNullable<typeof cust>>) => up({ custom: (pr.custom ?? []).map((y) => (y.name === r.name ? { ...y, ...x } : y)) });
   return (
     <Reorder.Item value={r.name} as="div" className={`repo${open ? " open" : ""}`} dragListener={false} dragControls={controls} transition={spring} whileDrag={{ scale: 1.03, zIndex: 5 }}>
       <div className="repo-head">
@@ -168,6 +233,7 @@ function RepoRow({ repo: r, index, c, t, open, onToggle, up }: { repo: Repo; ind
         {open && (
           <motion.div className="repo-body" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring}>
             <Field label={t.description} value={o.text ?? ""} placeholder={r.text || c.projects.empty} onChange={(text) => setO({ text })} multiline maxLength={120} />
+            {cust && <Field label={t.customLang} value={cust.language} placeholder={t.customLangPlaceholder} onChange={(language) => setC({ language })} maxLength={24} />}
             <div className="inline">
               <span className="field-label">{t.icon}</span>
               <IconSelect value={o.icon} onChange={(icon) => setO({ icon })} t={t} />
@@ -175,6 +241,7 @@ function RepoRow({ repo: r, index, c, t, open, onToggle, up }: { repo: Repo; ind
             </div>
             <span className="field-label">{t.shape}</span>
             <ShapePicker value={o.shape} onChange={(shape) => setO({ shape })} allowAuto autoLabel={t.auto} />
+            {cust && <Button kind="text" icon="delete" onClick={onRemoveCustom}>{t.customRemove}</Button>}
           </motion.div>
         )}
       </AnimatePresence>

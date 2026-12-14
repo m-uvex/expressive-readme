@@ -51,6 +51,7 @@ export function defaults(login: string, lang: Lang): Config {
     projects: {
       source: "pinned",
       repos: [],
+      custom: [],
       overrides: {},
       empty: ru ? "Описания пока нет." : "No description yet.",
       fork: "Fork",
