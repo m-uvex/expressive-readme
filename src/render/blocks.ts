@@ -1,5 +1,5 @@
 import { chip, esc, fit, icon, mix, pop, shape, svg, textWidth, txt, wrap } from "./kit";
-import type { Config, Data, Icons, LinkButton, Palette, Repo, ShapeName, Social } from "./types";
+import type { Config, Data, Divider, DividerShape, Icons, LinkButton, Palette, Repo, ShapeName, Social } from "./types";
 
 export const W = 840;
 export const CARD_SHAPES: ShapeName[] = ["cookie", "clover", "sunny", "flower"];
@@ -520,6 +520,52 @@ export function heatmap(ctx: Ctx) {
   const lx = W - 28 - (5 * 16 - 4);
   levels.forEach((col, n) => b.push(`<rect x="${lx + n * 16}" y="226" width="12" height="12" rx="3" fill="${col}"/>`));
   return svg(W, h, b.join(""), c.heatmap.title, c.motion);
+}
+
+// Divider: a rule across the card, optionally labelled with text and/or an icon.
+function dividerSegment(shape: DividerShape, x1: number, x2: number, y: number, p: Palette) {
+  if (x2 - x1 < 1) return "";
+  const soft = p.outline;
+  if (shape === "line") return `<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${y}" y2="${y}" stroke="${soft}" stroke-width="2" stroke-linecap="round"/>`;
+  if (shape === "dashed") return `<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${y}" y2="${y}" stroke="${soft}" stroke-width="3" stroke-dasharray="12 10"/>`;
+  if (shape === "dotted") return `<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${y}" y2="${y}" stroke="${soft}" stroke-width="5" stroke-linecap="round" stroke-dasharray="0.1 11"/>`;
+  const step = shape === "wave" ? 2 : 4;
+  const period = shape === "wave" ? 32 : 16;
+  const amp = 5;
+  const pts: string[] = [];
+  for (let x = x1; x <= x2 + step; x += step) {
+    const yy = shape === "wave" ? y + amp * Math.sin((2 * Math.PI * (x - x1)) / period) : y + (Math.floor((x - x1) / (period / 2)) % 2 ? amp : -amp);
+    pts.push(`${x.toFixed(1)} ${yy.toFixed(1)}`);
+  }
+  return `<path d="M${pts.join(" L")}" fill="none" stroke="${p.primary}" stroke-width="${shape === "wave" ? 4 : 3}" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+export function divider({ p, i }: Ctx, dv: Divider) {
+  const h = 40;
+  const mid = h / 2;
+  const iconW = dv.icon ? 24 : 0;
+  const textW = dv.text ? textWidth(dv.text, 15, 600) : 0;
+  const lw = iconW + (iconW && textW ? 8 : 0) + textW;
+  const gap = 14;
+  const segs: [number, number][] = [];
+  let start = 0;
+  if (!lw) segs.push([0, W]);
+  else if (dv.align === "left") {
+    start = 28;
+    segs.push([start + lw + gap, W]);
+  } else if (dv.align === "right") {
+    start = W - 28 - lw;
+    segs.push([0, start - gap]);
+  } else {
+    start = (W - lw) / 2;
+    segs.push([0, start - gap], [start + lw + gap, W]);
+  }
+  let body = segs.map(([a, z]) => dividerSegment(dv.shape, a, z, mid, p)).join("");
+  if (lw) {
+    if (iconW) body += icon(i, dv.icon, start, mid - 12, 24, p.primary);
+    if (textW) body += txt(start + iconW + (iconW && textW ? 8 : 0), mid + 5, dv.text, 15, p.onSurfaceVariant, { weight: 600 });
+  }
+  return svg(W, h, body, dv.text || "divider", false);
 }
 
 // Streak

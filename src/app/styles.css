@@ -1522,3 +1522,5 @@ textarea {
   user-select: text;
   -webkit-user-select: text;
 }
+
+.add-divider { display: flex; justify-content: center; margin: 12px 0; }

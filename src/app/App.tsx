@@ -308,6 +308,25 @@ export default function App() {
     if (sheet === id) setSheet(null);
   };
   const show = (id: BlockId) => setConfig((c) => ({ ...c, hidden: c.hidden.filter((x) => x !== id) }));
+  const addDivider = () => {
+    const id = Math.random().toString(36).slice(2, 8);
+    setConfig((c) => ({
+      ...c,
+      dividers: [...c.dividers, { id, shape: "line", align: "center", text: "", icon: "" }],
+      order: [...c.order, `divider-${id}`],
+    }));
+    setSheet(`divider-${id}`);
+  };
+  const removeDivider = (id: string) => {
+    const block = `divider-${id}`;
+    setConfig((c) => ({
+      ...c,
+      dividers: c.dividers.filter((d) => d.id !== id),
+      order: c.order.filter((b) => b !== block),
+      hidden: c.hidden.filter((b) => b !== block),
+    }));
+    setSheet(null);
+  };
 
   const download = async () => {
     if (isDemo) {
@@ -424,6 +443,10 @@ export default function App() {
             </div>
           </div>
 
+          <div className="add-divider">
+            <Button kind="tonal" icon="add" onClick={addDivider}>{t.addDivider}</Button>
+          </div>
+
           <AnimatePresence>
             {hidden.length > 0 && (
               <motion.div className="tray" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={spring}>
@@ -433,7 +456,7 @@ export default function App() {
                     {hidden.map((id) => (
                       <motion.button key={id} type="button" layout className="filter-chip" onClick={() => show(id)} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} whileTap={{ scale: 0.9 }} transition={bouncy}>
                         <Glyph name="add" size={18} />
-                        {t.blocks[id]}
+                        {t.blocks[id] ?? t.divider}
                       </motion.button>
                     ))}
                   </AnimatePresence>
@@ -446,8 +469,8 @@ export default function App() {
 
       <AnimatePresence>
         {sheet && (
-          <Sheet key="sheet" wide={wide} title={sheet === "style" ? t.style : t.blocks[sheet]} onClose={() => setSheet(null)} t={t}>
-            <SheetBody key={sheet} id={sheet} c={config} set={set} t={t} d={data} avatarSeed={avatarSeed} onReset={reset} onImage={fromImage} />
+          <Sheet key="sheet" wide={wide} title={sheet === "style" ? t.style : (t.blocks[sheet] ?? t.divider)} onClose={() => setSheet(null)} t={t}>
+            <SheetBody key={sheet} id={sheet} c={config} set={set} t={t} d={data} avatarSeed={avatarSeed} onReset={reset} onImage={fromImage} onRemoveDivider={() => removeDivider(sheet.slice(8))} />
           </Sheet>
         )}
       </AnimatePresence>

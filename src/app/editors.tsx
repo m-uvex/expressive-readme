@@ -1,12 +1,12 @@
 import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import { useState } from "react";
 import { projectList, projectView } from "../render/blocks";
-import type { Config, Data, Repo, SchemeName } from "../render";
+import type { Align, Config, Data, Divider, DividerShape, Repo, SchemeName } from "../render";
 import type { Dict } from "./i18n";
 import { activePreset, applyPreset, PRESETS, type PresetId } from "./presets";
 import { bouncy, Button, Field, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch } from "./ui";
 
-export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "heatmap" | "style";
+export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "heatmap" | "style" | `divider-${string}`;
 
 interface Props {
   c: Config;
@@ -394,6 +394,44 @@ function CardText({ id, c, set, t }: Props & { id: "overview" | "contrib" | "hea
   );
 }
 
+// Divider
+const DIVIDER_SHAPES: DividerShape[] = ["line", "dashed", "dotted", "wave", "zigzag"];
+const ALIGNS: Align[] = ["left", "center", "right"];
+
+function DividerEditor({ id, c, set, t, onRemove }: Props & { id: string; onRemove: () => void }) {
+  const dv = c.dividers.find((x) => `divider-${x.id}` === id);
+  if (!dv) return null;
+  const up = (x: Partial<Divider>) => set((c) => ({ ...c, dividers: c.dividers.map((d) => (d.id === dv.id ? { ...d, ...x } : d)) }));
+  return (
+    <>
+      <Section title={t.dividerShape}>
+        <div className="chips-wrap">
+          {DIVIDER_SHAPES.map((s) => (
+            <motion.button key={s} type="button" layout className={`filter-chip${dv.shape === s ? " on" : ""}`} onClick={() => up({ shape: s })} whileTap={{ scale: 0.92 }} transition={bouncy}>
+              {dv.shape === s && <Glyph name="check" size={18} />}
+              {t.dividerShapes[s]}
+            </motion.button>
+          ))}
+        </div>
+      </Section>
+      <Section title={t.align}>
+        <Segmented value={dv.align} onChange={(align) => up({ align })} options={ALIGNS.map((a) => [a, t.aligns[a]] as [Align, string])} />
+      </Section>
+      <Section>
+        <Field label={t.dividerText} value={dv.text} placeholder={t.dividerTextPlaceholder} onChange={(text) => up({ text })} maxLength={30} />
+        <div className="inline">
+          <span className="field-label">{t.dividerIcon}</span>
+          <IconSelect value={dv.icon || undefined} onChange={(icon) => up({ icon })} t={t} />
+          {dv.icon && <Button kind="text" onClick={() => up({ icon: "" })}>{t.remove}</Button>}
+        </div>
+      </Section>
+      <Section>
+        <Button kind="text" icon="delete" onClick={onRemove}>{t.removeDivider}</Button>
+      </Section>
+    </>
+  );
+}
+
 // Style
 export const SEEDS = ["#FF5CA8", "#B36CFF", "#5C7CFF", "#2BB3C0", "#3DAA6B", "#C9A800", "#FF8A3D", "#E5484D"];
 
@@ -460,7 +498,8 @@ function Style({ c, set, t, avatarSeed, onReset, onImage }: Props & { avatarSeed
   );
 }
 
-export function SheetBody({ id, ...p }: Props & { id: SheetId; avatarSeed: string | null; onReset: () => void; onImage: (f: File) => void }) {
+export function SheetBody({ id, onRemoveDivider, ...p }: Props & { id: SheetId; avatarSeed: string | null; onReset: () => void; onImage: (f: File) => void; onRemoveDivider: () => void }) {
+  if (id.startsWith("divider-")) return <DividerEditor id={id} onRemove={onRemoveDivider} {...p} />;
   if (id === "hero") return <Hero {...p} />;
   if (id === "about") return <About {...p} />;
   if (id === "stack") return <Stack {...p} />;

@@ -1,4 +1,4 @@
-import { about, AUTO_ICONS, buttons, card, contrib, credit, hero, heatmap, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak, wave } from "./blocks";
+import { about, AUTO_ICONS, buttons, card, contrib, credit, divider, hero, heatmap, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak, wave } from "./blocks";
 import { esc } from "./kit";
 import { palette } from "./palette";
 import type { BlockId, Config, Data, Icons, Lang } from "./types";
@@ -95,6 +95,7 @@ export function defaults(login: string, lang: Lang): Config {
     overview: { title: ru ? "Обзор активности" : "Activity overview", caption: ru ? "Последние 30 дней" : "Last 30 days" },
     contrib: { title: ru ? "Вклад по месяцам" : "Contribution activity", caption: ru ? "Последние 12 месяцев" : "Last 12 months" },
     heatmap: { title: ru ? "Карта вкладов" : "Contributions heatmap", caption: ru ? "Последние 52 недели" : "Last 52 weeks" },
+    dividers: [],
     buttons: {
       items: [
         { icon: "language", label: ru ? "Мой сайт" : "My website", url: "https://example.com", style: "filled" },
@@ -109,12 +110,15 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
   const base = defaults(c.login, lang);
   const legacy = c.about as Config["about"] | undefined;
   const about = { title: legacy?.title ?? base.about.title, groups: legacy?.groups ?? (legacy?.items ? [{ title: "", items: legacy.items }] : base.about.groups) };
-  const order = [...(c.order ?? [])].filter((b) => BLOCKS.includes(b));
+  const dividers = c.dividers ?? [];
+  const dividerIds = dividers.map((x) => `divider-${x.id}` as BlockId);
+  const order = [...(c.order ?? [])].filter((b) => BLOCKS.includes(b) || dividerIds.includes(b));
   BLOCKS.forEach((b, i) => {
     if (order.includes(b)) return;
     const prev = BLOCKS.slice(0, i).reverse().find((x) => order.includes(x));
     order.splice(prev ? order.indexOf(prev) + 1 : 0, 0, b);
   });
+  for (const b of dividerIds) if (!order.includes(b)) order.push(b);
   const hidden = [...(c.hidden ?? base.hidden)];
   const saved = new Set(c.order ?? []);
   for (const b of OPTIONAL_BLOCKS) if (!saved.has(b) && !hidden.includes(b)) hidden.push(b);
@@ -133,6 +137,7 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
     buttons: { ...base.buttons, ...c.buttons },
     overview: { ...base.overview, ...c.overview },
     contrib: { ...base.contrib, ...c.contrib },
+    dividers,
     heatmap: { ...base.heatmap, ...c.heatmap },
   };
 }
@@ -169,6 +174,7 @@ export function usedIcons(c: Config, d: Data) {
   for (const x of c.buttons.items) names.add(x.icon);
   for (const x of c.socials.items) names.add(x.icon);
   names.add("local_fire_department");
+  for (const x of c.dividers) if (x.icon) names.add(x.icon);
   names.add("trophy");
   for (const o of Object.values(c.projects.overrides)) if (o.icon) names.add(o.icon);
   projectList(c, d).forEach((r, n) => names.add(projectView(c, r, n).icon));
@@ -226,6 +232,7 @@ export function render(c: Config, d: Data, all: Icons, avatar: string | null, th
     if (shown(c, "overview")) put("overview", overview(ctx));
     if (shown(c, "contrib")) put("contrib", contrib(ctx));
     if (shown(c, "heatmap")) put("heatmap", heatmap(ctx));
+    for (const dv of c.dividers) if (shown(c, `divider-${dv.id}`)) put(`divider-${dv.id}`, divider(ctx, dv));
     repos.forEach((r, n) => put(`project-${slug(r.name)}`, card(ctx, r, n)));
   }
   return files;
@@ -265,6 +272,7 @@ export function readme(c: Config, d: Data, files: Record<string, string>) {
     if (id === "overview") parts.push(pic("overview", c.overview.title));
     if (id === "contrib") parts.push(pic("contrib", c.contrib.title));
     if (id === "heatmap") parts.push(pic("heatmap", c.heatmap.title));
+    if (id.startsWith("divider-")) parts.push(pic(id, c.dividers.find((x) => `divider-${x.id}` === id)?.text || "divider"));
     if (id === "streak") parts.push(pic("streak", c.streak.title));
     if (id === "socials" && c.socials.items.length) {
       const links = c.socials.items.map((s) => ({ url: s.url, alt: s.icon.replace("brand:", "") }));
