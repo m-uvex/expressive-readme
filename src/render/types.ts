@@ -35,6 +35,7 @@ export interface Override {
 export interface Config {
   version: 1;
   login: string;
+  kind?: "user" | "org"; // organization: README goes to <org>/.github under profile/
   seed: string;
   seedFromAvatar?: boolean;
   scheme: SchemeName;

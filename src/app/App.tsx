@@ -4,7 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { projectList } from "../render/blocks";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import { defaults, palette, render, REPO_URL, slug, usedIcons, withDefaults, type BlockId, type Config, type Data, type Lang, type ShapeName } from "../render";
-import { buildZip, DEMO, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, profileFiles, store } from "./data";
+import { buildZip, DEMO, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, PROFILE_REPO, profileFiles, store } from "./data";
 import { existingReadme, install, InstallError, requestCode, submitToken, waitForToken, whoami, type DeviceCode } from "./install";
 import { SheetBody, type SheetId } from "./editors";
 import { DICTS, type Dict } from "./i18n";
@@ -201,7 +201,7 @@ export default function App() {
         setExact(!!r.exact);
         setAvatar(r.avatar);
         setInput(name);
-        setConfig((c) => ({ ...c, login: name }));
+        setConfig((c) => ({ ...c, login: name, kind: r.kind }));
       } catch (e) {
         if (e instanceof LoadError && e.message === "limit" && e.reset) {
           setToast(t.limitAt.replace("{time}", e.reset.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })));
@@ -422,7 +422,7 @@ export default function App() {
           <div className={`paper${dark ? " dark" : ""}`}>
             <div className="paper-head">
               <Glyph name="book_2" size={16} />
-              <span>{config.login} / README.md</span>
+              <span>{config.login} / {config.kind === "org" ? "profile/README.md" : "README.md"}</span>
             </div>
             <Reorder.Group
               ref={body}
@@ -482,7 +482,7 @@ export default function App() {
             config={config}
             data={data}
             avatar={avatar}
-            onLogin={(login) => setConfig((c) => ({ ...c, login }))}
+            onLogin={(login) => setConfig((c) => ({ ...c, login, kind: "user" }))}
             onClose={() => setDialog(false)}
           />
         )}
@@ -624,11 +624,12 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
     setPhase("error");
   };
 
+  const org = config.kind === "org";
   const upload = async (who: string) => {
     setPhase("work");
     await loadRenderer();
     const c = { ...config, login: who };
-    await install(token.current, who, profileFiles(c, data, avatar), setStep);
+    await install(token.current, who, profileFiles(c, data, avatar), setStep, PROFILE_REPO(who, org), org);
     setPhase("done");
   };
 
@@ -641,10 +642,12 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
       navigator.clipboard?.writeText(dc.user_code).catch(() => {});
       token.current = await waitForToken(dc, abort.current.signal);
       const who = await whoami(token.current);
-      setLogin(who);
-      if (who !== config.login) onLogin(who);
-      if (await existingReadme(token.current, who)) setPhase("confirm");
-      else await upload(who);
+      // An organization is installed by one of its members, so the target stays the organization.
+      const target = org ? config.login : who;
+      setLogin(target);
+      if (!org && who !== config.login) onLogin(who);
+      if (await existingReadme(token.current, target, PROFILE_REPO(target, org), org)) setPhase("confirm");
+      else await upload(target);
     } catch (e) {
       fail(e);
     }
@@ -684,7 +687,7 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
       </>
     ));
   } else if (phase === "zip") {
-    content = panel("zip", <ZipSteps t={t} login={config.login} onAgain={() => buildZip(config, data, avatar)} />);
+    content = panel("zip", <ZipSteps t={t} login={config.login} org={org} onAgain={() => buildZip(config, data, avatar)} />);
   } else if (phase === "code") {
     content = panel("code", (
       <div className="get-center">
@@ -719,7 +722,7 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
       <div className="get-center">
         <Glyph name="info" size={40} className="get-icon" />
         <h2>{t.replaceTitle}</h2>
-        <p>{t.replaceText.replace("{repo}", `${login}/${login}`)}</p>
+        <p>{t.replaceText.replace("{repo}", `${login}/${PROFILE_REPO(login, org)}`)}</p>
         <div className="dialog-actions">
           <Button kind="text" onClick={onClose}>{t.cancel}</Button>
           <Button onClick={() => upload(login).catch(fail)}>{t.replace}</Button>
@@ -747,7 +750,7 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
         <h2>{t.doneTitle}</h2>
         <p>{t.doneText}</p>
         <div className="dialog-actions center">
-          <Button kind="tonal" icon="monitoring" href={`https://github.com/${login}/${login}/actions/workflows/update.yml`}>{t.openActions}</Button>
+          <Button kind="tonal" icon="monitoring" href={`https://github.com/${login}/${PROFILE_REPO(login, org)}/actions/workflows/update.yml`}>{t.openActions}</Button>
           <Button icon="person" href={`https://github.com/${login}`}>{t.openProfile}</Button>
         </div>
       </div>
@@ -775,10 +778,10 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
   );
 }
 
-function ZipSteps({ t, login, onAgain }: { t: Dict; login: string; onAgain: () => void }) {
+function ZipSteps({ t, login, org, onAgain }: { t: Dict; login: string; org: boolean; onAgain: () => void }) {
   const steps: [string, ReactNode][] = [
-    [t.dl1, <Button kind="tonal" icon="add" href="https://github.com/new">{t.dl1Btn}</Button>],
-    [t.dl2, <Button kind="tonal" icon="open_in_new" href={`https://github.com/${login}/${login}`}>{t.dl2Btn}</Button>],
+    [org ? t.dl1Org : t.dl1, <Button kind="tonal" icon="add" href={org ? `https://github.com/organizations/${login}/repositories/new` : "https://github.com/new"}>{t.dl1Btn}</Button>],
+    [org ? t.dl2Org : t.dl2, <Button kind="tonal" icon="open_in_new" href={`https://github.com/${login}/${PROFILE_REPO(login, org)}`}>{t.dl2Btn}</Button>],
     [t.dl3, null],
   ];
   return (

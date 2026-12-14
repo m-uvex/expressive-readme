@@ -75,21 +75,23 @@ export async function whoami(token: string) {
   return r.body.login as string;
 }
 
-export async function existingReadme(token: string, login: string) {
-  const repo = await gh(token, `/repos/${login}/${login}`);
+// Organization profiles keep their files in profile/ of the <org>/.github repository.
+export async function existingReadme(token: string, owner: string, name = owner, org = false) {
+  const dir = org ? "profile/" : "";
+  const repo = await gh(token, `/repos/${owner}/${name}`);
   if (repo.status === 404) return false;
-  const own = await gh(token, `/repos/${login}/${login}/contents/profile.json`);
+  const own = await gh(token, `/repos/${owner}/${name}/contents/${dir}profile.json`);
   if (own.status === 200) return false;
-  const readme = await gh(token, `/repos/${login}/${login}/contents/README.md`);
+  const readme = await gh(token, `/repos/${owner}/${name}/contents/${dir}README.md`);
   return readme.status === 200;
 }
 
-export async function install(token: string, login: string, files: Record<string, string>, step: (n: number) => void, name = login) {
+export async function install(token: string, login: string, files: Record<string, string>, step: (n: number) => void, name = login, org = false) {
   step(0);
   const owner = encodeURIComponent(login);
   let repo = await gh(token, `/repos/${owner}/${name}`);
   if (repo.status === 404) {
-    repo = await gh(token, "/user/repos", {
+    repo = await gh(token, org ? `/orgs/${owner}/repos` : "/user/repos", {
       method: "POST",
       body: JSON.stringify({ name, private: false, auto_init: true, description: "My GitHub profile" }),
     });

@@ -147,7 +147,7 @@ function daysFromCalendar(cal: Record<string, number>) {
   return { days: out, total, streak: streakOf(series), series };
 }
 
-type Loaded = { data: Data; avatar: string | null; name: string | null; stale?: boolean; exact?: boolean };
+type Loaded = { data: Data; avatar: string | null; name: string | null; kind: "user" | "org"; stale?: boolean; exact?: boolean };
 const cache = new Map<string, Promise<Loaded>>();
 const FRESH = 30 * 60 * 1000;
 
@@ -194,7 +194,8 @@ export function loadProfile(login: string, force = false): Promise<Loaded> {
 async function fetchProfile(login: string): Promise<Loaded> {
   const name = encodeURIComponent(login);
   const user = await api(`users/${name}`);
-  const projects: any[] = await api(`users/${name}/repos?per_page=100&sort=updated&type=owner`);
+  const org = user.type === "Organization";
+  const projects: any[] = await api(org ? `orgs/${name}/repos?per_page=100&sort=updated&type=public` : `users/${name}/repos?per_page=100&sort=updated&type=owner`);
 
   const langResults = await Promise.all(
     projects.slice(0, 30).map(async (r) => (r.fork ? {} : await api(`repos/${name}/${encodeURIComponent(r.name)}/languages`).catch(() => ({})))),
@@ -235,7 +236,7 @@ async function fetchProfile(login: string): Promise<Loaded> {
     all,
   };
   const avatar = user.avatar_url ? await toDataUrl(user.avatar_url) : null;
-  const exact = await actionData(login);
+  const exact = await actionData(login, org);
   if (exact) {
     data.pins = exact.pins ?? data.pins;
     data.languages = exact.languages ?? data.languages;
@@ -245,13 +246,14 @@ async function fetchProfile(login: string): Promise<Loaded> {
     data.days = exact.days ?? data.days;
     data.series = exact.series ?? data.series;
   }
-  return { data, avatar, name: user.name || null, exact: !!exact };
+  return { data, avatar, name: user.name || null, kind: org ? "org" : "user", exact: !!exact };
 }
 
-async function actionData(login: string): Promise<Partial<Data> | null> {
+async function actionData(login: string, org: boolean): Promise<Partial<Data> | null> {
   try {
     const name = encodeURIComponent(login);
-    const r = await fetch(`https://raw.githubusercontent.com/${name}/${name}/main/.profile/data.json`);
+    const path = org ? `${name}/.github/main/profile/.profile/data.json` : `${name}/${name}/main/.profile/data.json`;
+    const r = await fetch(`https://raw.githubusercontent.com/${path}`);
     if (!r.ok) return null;
     const j = await r.json();
     return Array.isArray(j.pins) ? j : null;
@@ -309,17 +311,67 @@ jobs:
           fi
 `;
 
+// Same daily refresh for <org>/.github. The renderer lives at the repository root and works inside profile/.
+const WORKFLOW_ORG = `name: Update profile
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - profile/profile.json
+      - profile/.profile/icons.json
+      - .github/workflows/update.yml
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Render
+        if: \${{ hashFiles('profile/profile.json') != '' }}
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: node .profile/render.mjs
+      - name: Commit
+        if: \${{ hashFiles('profile/profile.json') != '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A profile
+          if ! git diff --cached --quiet; then
+            git commit -m "Update profile stats"
+            git push
+          else
+            echo "No changes to commit."
+          fi
+`;
+
+// Organization profiles: <org>/.github, with the generated files under profile/.
 export function profileFiles(c: Config, d: Data, avatar: string | null) {
+  const org = c.kind === "org";
+  const at = (path: string) => (org ? `profile/${path}` : path);
   const svgs = render(c, d, store, avatar);
-  const files: Record<string, string> = { ...svgs };
-  files["README.md"] = readme(c, d, svgs);
-  files["profile.json"] = JSON.stringify(c, null, 2) + "\n";
-  files[".profile/icons.json"] = JSON.stringify(pickIcons(store, usedIcons(c, d)));
+  const files: Record<string, string> = {};
+  for (const [path, svg] of Object.entries(svgs)) files[at(path)] = svg;
+  files[at("README.md")] = readme(c, d, svgs);
+  files[at("profile.json")] = JSON.stringify(c, null, 2) + "\n";
+  files[at(".profile/icons.json")] = JSON.stringify(pickIcons(store, usedIcons(c, d)));
   if (!rendererText) throw new Error("Renderer not loaded");
   files[".profile/render.mjs"] = rendererText;
-  files[".github/workflows/update.yml"] = WORKFLOW;
+  files[".github/workflows/update.yml"] = org ? WORKFLOW_ORG : WORKFLOW;
   return files;
 }
+
+export const PROFILE_REPO = (login: string, org: boolean) => (org ? ".github" : login);
 
 export async function buildZip(c: Config, d: Data, avatar: string | null) {
   await loadRenderer();

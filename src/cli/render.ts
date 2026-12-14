@@ -76,9 +76,11 @@ function aggregateLanguages(projectLanguages: { langs: Record<string, number> }[
   return Object.entries(sum).sort((a, b) => b[1] - a[1]).slice(0, 7);
 }
 
-async function fetchData(login: string): Promise<{ data: Data; userAvatarUrl: string }> {
+async function fetchData(login: string, org: boolean): Promise<{ data: Data; userAvatarUrl: string }> {
   const user = await api<GitHubUser>(`users/${encodeURIComponent(login)}`);
-  const rawProjects = await api<GitHubRepo[]>(`users/${encodeURIComponent(login)}/repos?per_page=100&sort=updated&type=owner`);
+  const rawProjects = await api<GitHubRepo[]>(
+    org ? `orgs/${encodeURIComponent(login)}/repos?per_page=100&sort=updated&type=public` : `users/${encodeURIComponent(login)}/repos?per_page=100&sort=updated&type=owner`,
+  );
 
   const langResults = await Promise.all(
     rawProjects.map(async (p) => {
@@ -175,6 +177,8 @@ function hash(s: string) {
 
 // Main
 async function main() {
+  // Organization profiles live in profile/ inside the <org>/.github repository.
+  if (!existsSync("profile.json") && existsSync("profile/profile.json")) process.chdir("profile");
   const config = withDefaults(JSON.parse(readFileSync("profile.json", "utf8")) as Config);
   const icons: Icons = structuredClone(core) as Icons;
   if (existsSync(".profile/icons.json")) {
@@ -186,7 +190,7 @@ async function main() {
   const cacheFile = ".profile/data.json";
   const cached = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, "utf8")) : null;
 
-  const { data, userAvatarUrl } = await fetchData(config.login);
+  const { data, userAvatarUrl } = await fetchData(config.login, config.kind === "org");
   const ava = await avatar(userAvatarUrl);
   const { days, ...rest } = data;
   const key = hash(JSON.stringify({ rest, avatar: ava ? hash(ava) : null, config }));
