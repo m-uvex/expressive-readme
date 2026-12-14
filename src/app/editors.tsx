@@ -421,7 +421,7 @@ function DividerEditor({ id, c, set, t, onRemove }: Props & { id: string; onRemo
         <Field label={t.dividerText} value={dv.text} placeholder={t.dividerTextPlaceholder} onChange={(text) => up({ text })} maxLength={30} />
         <div className="inline">
           <span className="field-label">{t.dividerIcon}</span>
-          <IconSelect value={dv.icon || undefined} onChange={(icon) => up({ icon })} t={t} />
+          <IconSelect value={dv.icon || undefined} onChange={(icon) => up({ icon })} t={t} empty="–" />
           {dv.icon && <Button kind="text" onClick={() => up({ icon: "" })}>{t.remove}</Button>}
         </div>
       </Section>

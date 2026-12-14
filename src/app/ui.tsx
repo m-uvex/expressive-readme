@@ -174,12 +174,12 @@ export function ShapePicker({ value, onChange, allowAuto, autoLabel }: { value?:
 }
 
 // Icons
-export function IconSelect({ value, onChange, t, prefer }: { value?: string; onChange: (v: string) => void; t: Dict; prefer?: "symbols" | "brands" }) {
+export function IconSelect({ value, onChange, t, prefer, empty = "A" }: { value?: string; onChange: (v: string) => void; t: Dict; prefer?: "symbols" | "brands"; empty?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <motion.button type="button" className="icon-select" onClick={() => setOpen(true)} title={t.icon} whileTap={{ scale: 0.88 }} transition={bouncy}>
-        {value ? <Glyph name={value} size={22} /> : <span className="auto-mark">A</span>}
+        {value ? <Glyph name={value} size={22} /> : <span className="auto-mark">{empty}</span>}
       </motion.button>
       <AnimatePresence>
         {open && <IconPicker t={t} prefer={value?.startsWith("brand:") ? "brands" : prefer ?? "symbols"} onClose={() => setOpen(false)} onPick={(v) => { onChange(v); setOpen(false); }} />}
