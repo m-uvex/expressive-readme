@@ -1,4 +1,4 @@
-import { about, AUTO_ICONS, buttons, card, credit, hero, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak, wave } from "./blocks";
+import { about, AUTO_ICONS, buttons, card, contrib, credit, hero, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak, wave } from "./blocks";
 import { esc } from "./kit";
 import { palette } from "./palette";
 import type { BlockId, Config, Data, Icons, Lang } from "./types";
@@ -8,9 +8,9 @@ export { palette } from "./palette";
 export { TEXT_ICON } from "./kit";
 export { REPO_URL, SITE_URL } from "./blocks";
 
-export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "streak", "wave", "buttons", "overview"];
+export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "streak", "wave", "buttons", "overview", "contrib"];
 // Opt-in blocks: off in new setups, and hidden for saved profiles that predate them.
-export const OPTIONAL_BLOCKS: BlockId[] = ["overview"];
+export const OPTIONAL_BLOCKS: BlockId[] = ["overview", "contrib"];
 
 // Defaults
 export function defaults(login: string, lang: Lang): Config {
@@ -93,6 +93,7 @@ export function defaults(login: string, lang: Lang): Config {
       card: true,
     },
     overview: { title: ru ? "Обзор активности" : "Activity overview", caption: ru ? "Последние 30 дней" : "Last 30 days" },
+    contrib: { title: ru ? "Вклад по месяцам" : "Contribution activity", caption: ru ? "Последние 12 месяцев" : "Last 12 months" },
     buttons: {
       items: [
         { icon: "language", label: ru ? "Мой сайт" : "My website", url: "https://example.com", style: "filled" },
@@ -130,6 +131,7 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
     socials: { ...base.socials, ...c.socials },
     buttons: { ...base.buttons, ...c.buttons },
     overview: { ...base.overview, ...c.overview },
+    contrib: { ...base.contrib, ...c.contrib },
   };
 }
 
@@ -220,6 +222,7 @@ export function render(c: Config, d: Data, all: Icons, avatar: string | null, th
     for (const [name, svg] of Object.entries(buttons(ctx))) put(name, svg);
     put("credit", credit(ctx));
     if (shown(c, "overview")) put("overview", overview(ctx));
+    if (shown(c, "contrib")) put("contrib", contrib(ctx));
     repos.forEach((r, n) => put(`project-${slug(r.name)}`, card(ctx, r, n)));
   }
   return files;
@@ -257,6 +260,7 @@ export function readme(c: Config, d: Data, files: Record<string, string>) {
     if (id === "stats") parts.push(pic("stats", c.stats.title));
     if (id === "wave") parts.push(pic("wave", ""));
     if (id === "overview") parts.push(pic("overview", c.overview.title));
+    if (id === "contrib") parts.push(pic("contrib", c.contrib.title));
     if (id === "streak") parts.push(pic("streak", c.streak.title));
     if (id === "socials" && c.socials.items.length) {
       const links = c.socials.items.map((s) => ({ url: s.url, alt: s.icon.replace("brand:", "") }));

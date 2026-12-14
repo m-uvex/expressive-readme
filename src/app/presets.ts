@@ -1,6 +1,6 @@
 import type { BlockId, Config } from "../render";
 
-const ALL: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "streak", "wave", "buttons", "overview"];
+const ALL: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "streak", "wave", "buttons", "overview", "contrib"];
 
 export const PRESETS: Record<"full" | "minimal" | "showcase" | "numbers", BlockId[]> = {
   full: ALL,

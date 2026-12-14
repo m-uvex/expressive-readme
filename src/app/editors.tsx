@@ -6,7 +6,7 @@ import type { Dict } from "./i18n";
 import { activePreset, applyPreset, PRESETS, type PresetId } from "./presets";
 import { bouncy, Button, Field, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch } from "./ui";
 
-export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "style";
+export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "style";
 
 interface Props {
   c: Config;
@@ -382,13 +382,14 @@ function Buttons({ c, set, t }: Props) {
   );
 }
 
-// Overview
-function Overview({ c, set, t }: Props) {
-  const up = (v: Partial<Config["overview"]>) => set((c) => ({ ...c, overview: { ...c.overview, ...v } }));
+// Activity cards: a title and a caption
+function CardText({ id, c, set, t }: Props & { id: "overview" | "contrib" }) {
+  const v = c[id];
+  const up = (x: Partial<typeof v>) => set((c) => ({ ...c, [id]: { ...c[id], ...x } }));
   return (
     <Section>
-      <Field label={t.title} value={c.overview.title} onChange={(title) => up({ title })} maxLength={40} />
-      <Field label={t.caption} value={c.overview.caption} onChange={(caption) => up({ caption })} maxLength={40} />
+      <Field label={t.title} value={v.title} onChange={(title) => up({ title })} maxLength={40} />
+      <Field label={t.caption} value={v.caption} onChange={(caption) => up({ caption })} maxLength={40} />
     </Section>
   );
 }
@@ -466,7 +467,7 @@ export function SheetBody({ id, ...p }: Props & { id: SheetId; avatarSeed: strin
   if (id === "projects") return <Projects {...p} />;
   if (id === "stats") return <Stats {...p} />;
   if (id === "buttons") return <Buttons {...p} />;
-  if (id === "overview") return <Overview {...p} />;
+  if (id === "overview" || id === "contrib") return <CardText id={id} {...p} />;
   if (id === "streak") return <Streak {...p} />;
   if (id === "socials") return <Socials {...p} />;
   return <Style {...p} />;

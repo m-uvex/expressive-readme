@@ -434,6 +434,54 @@ export function overview(ctx: Ctx) {
   return svg(W, h, b.join(""), c.overview.title, c.motion);
 }
 
+// Contribution activity: totals for the last 12 calendar months (UTC, like the daily series).
+export function monthly(series: number[], months = 12, now = new Date()) {
+  const totals = new Map<string, number>();
+  const n = series.length;
+  series.forEach((count, k) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (n - 1 - k)));
+    const key = `${d.getUTCFullYear()}-${d.getUTCMonth()}`;
+    totals.set(key, (totals.get(key) ?? 0) + count);
+  });
+  const out: { label: string; total: number }[] = [];
+  for (let m = months - 1; m >= 0; m--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1));
+    out.push({
+      label: d.toLocaleString("en-US", { month: "short", timeZone: "UTC" }),
+      total: totals.get(`${d.getUTCFullYear()}-${d.getUTCMonth()}`) ?? 0,
+    });
+  }
+  return out;
+}
+
+export function contrib(ctx: Ctx) {
+  const { c, d, p } = ctx;
+  const h = 332;
+  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
+  b.push(sectionTitle(28, 26, c.contrib.title, "calendar_month", ctx));
+  b.push(txt(28, 86, c.contrib.caption, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1 }));
+  const months = monthly(d.series ?? []);
+  const peak = Math.max(1, ...months.map((m) => m.total));
+  const levels = levelColors(p);
+  const gap = 10;
+  const colW = (W - 56 - gap * 11) / 12;
+  const base = 296;
+  const barW = 34;
+  months.forEach(({ label, total }, n) => {
+    const bh = total ? Math.max(6, (168 * total) / peak) : 6;
+    const cx = 28 + n * (colW + gap) + colW / 2;
+    const x = cx - barW / 2;
+    const rx = Math.min(barW / 2, bh / 2).toFixed(1);
+    b.push(pop(
+      `<rect x="${x.toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="${rx}" fill="${levels[level(total, peak)]}"/>` +
+        txt(cx, base - bh - 8, String(total), 13, p.onSurfaceVariant, { weight: 600, anchor: "middle" }) +
+        txt(cx, base + 22, label, 13, p.onSurfaceVariant, { weight: 500, anchor: "middle" }),
+      0.2 + n * 0.04,
+    ));
+  });
+  return svg(W, h, b.join(""), c.contrib.title, c.motion);
+}
+
 // Streak
 export function streak(ctx: Ctx) {
   const { c, d, p, i } = ctx;
