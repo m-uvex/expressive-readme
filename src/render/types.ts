@@ -9,6 +9,11 @@ export interface Item {
   label: string;
 }
 
+export interface Group {
+  title: string;
+  items: Item[];
+}
+
 export interface LinkButton extends Item {
   url: string;
   style: "filled" | "tonal";
@@ -44,8 +49,8 @@ export interface Config {
     avatarMotion?: AvatarMotion;
     chips: Item[];
   };
-  about: { title: string; items: Item[] };
-  stack: { title: string; groups: { title: string; items: Item[] }[] };
+  about: { title: string; groups: Group[]; items?: Item[] }; // items: legacy, moved into groups by withDefaults
+  stack: { title: string; groups: Group[] };
   projects: {
     source: "pinned" | "manual";
     repos: string[];

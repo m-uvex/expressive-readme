@@ -44,15 +44,30 @@ function Hero({ c, set, t }: Props) {
 
 // About
 function About({ c, set, t }: Props) {
-  const up = (v: Partial<Config["about"]>) => set((c) => ({ ...c, about: { ...c.about, ...v } }));
+  const groups = c.about.groups;
+  const up = (v: Partial<Config["about"]>) => set((c) => ({ ...c, about: { ...c.about, ...v, items: undefined } }));
+  const upGroup = (i: number, v: Partial<Config["about"]["groups"][number]>) => up({ groups: groups.map((g, j) => (j === i ? { ...g, ...v } : g)) });
   return (
     <>
       <Section>
         <Field label={t.title} value={c.about.title} onChange={(title) => up({ title })} maxLength={40} />
       </Section>
-      <Section title={t.items}>
-        <ItemList items={c.about.items} onChange={(items) => up({ items })} t={t} max={8} fresh={{ icon: "favorite", label: "" }} />
-      </Section>
+      <AnimatePresence initial={false}>
+        {groups.map((g, i) => (
+          <motion.div key={i} className="group-card" layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={spring}>
+            <div className="group-head">
+              <Field value={g.title} placeholder={t.categoryPlaceholder} onChange={(title) => upGroup(i, { title })} maxLength={24} />
+              <IconButton icon="delete" title={t.remove} onClick={() => up({ groups: groups.filter((_, j) => j !== i) })} />
+            </div>
+            <ItemList items={g.items} onChange={(items) => upGroup(i, { items })} t={t} max={8} fresh={{ icon: "favorite", label: "" }} />
+          </motion.div>
+        ))}
+      </AnimatePresence>
+      {groups.length < 5 && (
+        <Button kind="outlined" icon="add" onClick={() => up({ groups: [...groups, { title: "", items: [] }] })}>
+          {t.addCategory}
+        </Button>
+      )}
     </>
   );
 }

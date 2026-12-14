@@ -36,10 +36,15 @@ export function defaults(login: string, lang: Lang): Config {
     },
     about: {
       title: ru ? "Обо мне" : "About me",
-      items: [
-        { icon: "person", label: ru ? "Разработчик и дизайнер" : "Developer and designer" },
-        { icon: "code", label: ru ? "В основном фронтенд" : "Mostly frontend" },
-        { icon: "palette", label: ru ? "Люблю Material Design" : "Into Material Design" },
+      groups: [
+        {
+          title: "",
+          items: [
+            { icon: "person", label: ru ? "Разработчик и дизайнер" : "Developer and designer" },
+            { icon: "code", label: ru ? "В основном фронтенд" : "Mostly frontend" },
+            { icon: "palette", label: ru ? "Люблю Material Design" : "Into Material Design" },
+          ],
+        },
       ],
     },
     stack: {
@@ -96,6 +101,8 @@ export function defaults(login: string, lang: Lang): Config {
 // Adds defaults for fields a saved profile.json from an older version does not have.
 export function withDefaults(c: Config, lang: Lang = "en"): Config {
   const base = defaults(c.login, lang);
+  const legacy = c.about as Config["about"] | undefined;
+  const about = { title: legacy?.title ?? base.about.title, groups: legacy?.groups ?? (legacy?.items ? [{ title: "", items: legacy.items }] : base.about.groups) };
   const order = [...(c.order ?? [])].filter((b) => BLOCKS.includes(b));
   BLOCKS.forEach((b, i) => {
     if (order.includes(b)) return;
@@ -108,7 +115,7 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
     order,
     hidden: c.hidden ?? base.hidden,
     hero: { ...base.hero, ...c.hero },
-    about: { ...base.about, ...c.about },
+    about,
     stack: { ...base.stack, ...c.stack },
     projects: { ...base.projects, ...c.projects },
     stats: { ...base.stats, ...c.stats },
@@ -145,7 +152,7 @@ export function buttonUrl(c: Config, url: string) {
 export function usedIcons(c: Config, d: Data) {
   const names = new Set<string>(["favorite", "code", "monitoring", "star", "commit", "book_2", "group", "arrow_outward", "person", ...AUTO_ICONS]);
   for (const x of c.hero.chips) names.add(x.icon);
-  for (const x of c.about.items) names.add(x.icon);
+  for (const g of c.about.groups) for (const x of g.items) names.add(x.icon);
   for (const g of c.stack.groups) for (const x of g.items) names.add(x.icon);
   for (const x of c.buttons.items) names.add(x.icon);
   for (const x of c.socials.items) names.add(x.icon);

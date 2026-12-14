@@ -150,20 +150,29 @@ function typing(lines: string[], x: number, p: Palette): [string, string] {
 export function about(ctx: Ctx) {
   const { c, p, i } = ctx;
   const row = 54;
-  const h = 92 + row * c.about.items.length;
-  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
-  b.push(sectionTitle(28, 26, c.about.title, "favorite", ctx));
-  c.about.items.forEach((item, n) => {
-    const y = 86 + n * row;
-    const mid = y + (row - 8) / 2;
-    b.push(`<g class="up" style="animation-delay:${(0.15 + n * 0.1).toFixed(2)}s">`);
-    b.push(`<rect x="28" y="${y}" width="${W - 56}" height="${row - 8}" rx="16" fill="${p.surfaceContainerHigh}"/>`);
-    b.push(`<circle cx="54" cy="${mid}" r="15" fill="${p.secondaryContainer}"/>`);
-    b.push(icon(i, item.icon, 45, mid - 9, 18, p.onSecondaryContainer));
-    b.push(txt(82, mid + 6, fit(item.label, 17, W - 130, 500), 17, p.onSurface, { weight: 500 }));
-    b.push("</g>");
+  const b: string[] = [];
+  let y = 86;
+  let n = 0;
+  c.about.groups.forEach((group, gi) => {
+    if (gi) y += 14;
+    if (group.title) b.push(txt(28, y + 14, group.title.toUpperCase(), 12, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1, extra: ' letter-spacing="1.4"' }));
+    if (group.title) y += 26;
+    group.items.forEach((item) => {
+      const top = y;
+      const mid = top + (row - 8) / 2;
+      b.push(`<g class="up" style="animation-delay:${(0.15 + n * 0.1).toFixed(2)}s">`);
+      b.push(`<rect x="28" y="${top}" width="${W - 56}" height="${row - 8}" rx="16" fill="${p.surfaceContainerHigh}"/>`);
+      b.push(`<circle cx="54" cy="${mid}" r="15" fill="${p.secondaryContainer}"/>`);
+      b.push(icon(i, item.icon, 45, mid - 9, 18, p.onSecondaryContainer));
+      b.push(txt(82, mid + 6, fit(item.label, 17, W - 130, 500), 17, p.onSurface, { weight: 500 }));
+      b.push("</g>");
+      y += row;
+      n++;
+    });
   });
-  return svg(W, h, b.join(""), c.about.title, c.motion);
+  const h = y + 6;
+  const head = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`, sectionTitle(28, 26, c.about.title, "favorite", ctx)];
+  return svg(W, h, head.join("") + b.join(""), c.about.title, c.motion);
 }
 
 // Stack
