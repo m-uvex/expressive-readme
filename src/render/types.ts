@@ -1,5 +1,6 @@
 export type BlockId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "wave" | "buttons";
 export type ShapeName = "cookie" | "cookie12" | "clover" | "sunny" | "flower" | "pill" | "soft" | "gem";
+export type AvatarMotion = "halo" | "spin" | "none"; // spinning shape behind, spinning avatar, still
 export type SchemeName = "tonalSpot" | "vibrant" | "expressive" | "fidelity" | "monochrome";
 export type Lang = "en" | "ru";
 
@@ -40,6 +41,7 @@ export interface Config {
     subtitle: string;
     typing: boolean;
     avatarShape: ShapeName;
+    avatarMotion?: AvatarMotion;
     chips: Item[];
   };
   about: { title: string; items: Item[] };

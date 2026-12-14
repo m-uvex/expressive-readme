@@ -29,6 +29,11 @@ function Hero({ c, set, t }: Props) {
       </Section>
       <Section title={t.avatarShape}>
         <ShapePicker value={h.avatarShape} onChange={(s) => up({ avatarShape: s ?? "cookie12" })} />
+        <Segmented
+          value={h.avatarMotion ?? "halo"}
+          onChange={(avatarMotion) => up({ avatarMotion })}
+          options={[["halo", t.motionHalo], ["spin", t.motionSpin], ["none", t.motionNone]]}
+        />
       </Section>
       <Section title={t.chips}>
         <ItemList items={h.chips} onChange={(chips) => up({ chips })} t={t} max={4} fresh={{ icon: "star", label: "New" }} />

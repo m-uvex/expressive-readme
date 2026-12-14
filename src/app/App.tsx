@@ -86,7 +86,12 @@ function remixFrom(theirs: Config, lang: Lang, login: string): Config {
     motion: theirs.motion ?? base.motion,
     order: theirs.order ?? base.order,
     hidden: theirs.hidden ?? base.hidden,
-    hero: { ...base.hero, avatarShape: theirs.hero?.avatarShape ?? base.hero.avatarShape, typing: theirs.hero?.typing ?? base.hero.typing },
+    hero: {
+      ...base.hero,
+      avatarShape: theirs.hero?.avatarShape ?? base.hero.avatarShape,
+      avatarMotion: theirs.hero?.avatarMotion ?? base.hero.avatarMotion,
+      typing: theirs.hero?.typing ?? base.hero.typing,
+    },
   };
 }
 

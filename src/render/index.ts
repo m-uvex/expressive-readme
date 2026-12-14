@@ -28,6 +28,7 @@ export function defaults(login: string, lang: Lang): Config {
       subtitle: ru ? "Делаю интерфейсы и небольшие полезные утилиты." : "I build interfaces and small useful tools.",
       typing: true,
       avatarShape: "cookie12",
+      avatarMotion: "halo",
       chips: [
         { icon: "location_on", label: ru ? "Земля" : "Earth" },
         { icon: "code", label: "TypeScript · Python" },

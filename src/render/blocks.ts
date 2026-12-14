@@ -68,15 +68,19 @@ export function hero(ctx: Ctx, avatar: string | null) {
   const cx = 150;
   const cy = 150;
   const frame = c.hero.avatarShape;
-  b.push(`<path class="spin" d="${shape("sunny", cx, cy, 112)}" fill="${p.primary}" opacity=".9"/>`);
+  const motion = c.hero.avatarMotion ?? "halo";
+  if (motion === "halo") b.push(`<path class="spin" d="${shape(frame, cx, cy, 112)}" fill="${p.primary}" opacity=".9"/>`);
   b.push(`<clipPath id="ava"><path d="${shape(frame, cx, cy, 98)}"/></clipPath>`);
   b.push(`<path d="${shape(frame, cx, cy, 102)}" fill="${p.surfaceContainer}"/>`);
+  const spin = motion === "spin" ? ' class="spin"' : "";
+  b.push(`<g${spin}>`);
   if (avatar) {
     b.push(`<g class="fade"><image href="${avatar}" x="${cx - 100}" y="${cy - 100}" width="200" height="200" clip-path="url(#ava)" preserveAspectRatio="xMidYMid slice"/></g>`);
   } else {
     b.push(`<path d="${shape(frame, cx, cy, 98)}" fill="${p.primaryContainer}"/>`);
     b.push(icon(i, "person", cx - 44, cy - 44, 88, p.onPrimaryContainer));
   }
+  b.push("</g>");
   const x = 294;
   const name = c.hero.name || c.login;
   const room = W - x - 40;
