@@ -3,6 +3,6 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig(({ command }) => ({
   plugins: [react()],
-  base: command === "build" ? "/expressive-profile/" : "/",
+  base: "/",
   server: { port: 5230 },
 }));

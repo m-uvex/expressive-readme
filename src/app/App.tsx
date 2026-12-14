@@ -438,7 +438,7 @@ export default function App() {
               ))}
             </Reorder.Group>
             <div className="credit">
-              <img draggable={false} src={src("credit")} alt="Made with Expressive Profile" style={{ width: width("credit") * Math.min(1, k), height: width("credit") * Math.min(1, k) * ratio("credit") }} />
+              <img draggable={false} src={src("credit")} alt="Made with Expressive Readme" style={{ width: width("credit") * Math.min(1, k), height: width("credit") * Math.min(1, k) * ratio("credit") }} />
             </div>
           </div>
 
@@ -502,7 +502,7 @@ function Logo() {
       <motion.span className="logo-mark" whileHover={{ rotate: 90, scale: 1.1 }} transition={bouncy}>
         <Morph shape={shape} size={34} />
       </motion.span>
-      <span className="logo-text">Expressive Profile</span>
+      <span className="logo-text">Expressive Readme</span>
     </div>
   );
 }

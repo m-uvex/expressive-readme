@@ -9,7 +9,7 @@ const API = "https://api.github.com";
 
 async function api<T>(path: string): Promise<T> {
   const url = path.startsWith("http") ? path : `${API}/${path.replace(/^\//, "")}`;
-  const headers: Record<string, string> = { "User-Agent": "expressive-profile", Accept: "application/vnd.github+json" };
+  const headers: Record<string, string> = { "User-Agent": "expressive-readme", Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const r = await fetch(url, { headers });
   if (!r.ok) {
@@ -41,7 +41,7 @@ async function contributions(login: string): Promise<{ calendar: Record<string, 
   const empty = { calendar: {} as Record<string, number>, total: 0 };
   try {
     const r = await fetch(`https://github.com/users/${encodeURIComponent(login)}/contributions`, {
-      headers: { "User-Agent": "expressive-profile" },
+      headers: { "User-Agent": "expressive-readme" },
     });
     if (!r.ok) return empty;
     const html = await r.text();
@@ -156,7 +156,7 @@ async function fetchData(login: string): Promise<{ data: Data; userAvatarUrl: st
 async function avatar(userAvatarUrl: string) {
   try {
     if (!userAvatarUrl) return null;
-    const r = await fetch(userAvatarUrl, { headers: { "User-Agent": "expressive-profile" } });
+    const r = await fetch(userAvatarUrl, { headers: { "User-Agent": "expressive-readme" } });
     if (!r.ok) return null;
     const type = r.headers.get("content-type") || "image/png";
     return `data:${type};base64,${Buffer.from(await r.arrayBuffer()).toString("base64")}`;

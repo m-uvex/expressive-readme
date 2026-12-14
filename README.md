@@ -1,12 +1,13 @@
-# Expressive Profile for GitHub
+# Expressive Readme
 
 Generator of GitHub profile READMEs in the Material 3 Expressive style with automated daily updates via GitHub Actions.
 
 > [!NOTE]
-> **Author Attribution & Origin**
+> **Credits & Origin**
 >
-> This project is based on the original **[expressive-profile](https://github.com/metawka/expressive-profile)** created by **[metawka](https://github.com/metawka)**. All original Material 3 expressive concepts, layout engine, and artwork are by **metawka**.
-> Adapted for the GitHub API / GitHub Actions and maintained by **[ProTechPh](https://github.com/ProTechPh)**.
+> - **[metawka](https://github.com/metawka)** created the original [expressive-profile](https://github.com/metawka/expressive-profile): the Material 3 Expressive design, layout engine, and artwork.
+> - **[ProTechPh](https://github.com/ProTechPh)** adapted it to the GitHub API and GitHub Actions for daily automatic updates, in [expressive-profile](https://github.com/ProTechPh/expressive-profile).
+> - This repository is a fork of ProTechPh's version, maintained by **[m-uvex](https://github.com/m-uvex)** with additional features, including a repo README mode.
 
 <p align="center">
   <a href="https://ProTechPh.github.io/expressive-profile/"><b>Open the generator</b></a>
@@ -70,7 +71,7 @@ Generator of GitHub profile READMEs in the Material 3 Expressive style with auto
     <td colspan="2"><img src="docs/remix.png" alt="Make one like this page"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center">The "Made with Expressive Profile" link under a profile opens a page with its setup</td>
+    <td colspan="2" align="center">The "Made with Expressive Readme" link under a profile opens a page with its setup</td>
   </tr>
 </table>
 
@@ -88,7 +89,7 @@ For example, for user `ProTechPh`, the profile repository is `https://github.com
 
 ### Option 1: Web Generator & Direct Install
 
-1. Open the [Expressive Profile Generator](https://ProTechPh.github.io/expressive-profile/).
+1. Open the [Expressive Readme Generator](https://ProTechPh.github.io/expressive-profile/).
 2. Enter your GitHub username to preview your live stats and repositories.
 3. Customize your colors, blocks, tech stack, and social links.
 4. Click **Download** → **Install to GitHub**.

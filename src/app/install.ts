@@ -14,7 +14,7 @@ export async function requestCode(): Promise<DeviceCode> {
   return {
     device_code: "gh-token-flow",
     user_code: "repo, workflow",
-    verification_uri: "https://github.com/settings/tokens/new?scopes=repo,workflow&description=expressive-profile",
+    verification_uri: "https://github.com/settings/tokens/new?scopes=repo,workflow&description=expressive-readme",
     interval: 2,
     expires_in: 900,
   };
@@ -106,7 +106,7 @@ export async function install(token: string, login: string, files: Record<string
     const sha = shas.get(path);
     const r = await gh(token, `/repos/${owner}/${name}/contents/${apiPath}`, {
       method: "PUT",
-      body: JSON.stringify({ message: "Added Expressive Profile", content: base64(content), branch, ...(sha ? { sha } : {}) }),
+      body: JSON.stringify({ message: "Added Expressive Readme", content: base64(content), branch, ...(sha ? { sha } : {}) }),
     });
     if (r.status !== 200 && r.status !== 201) throw new InstallError("upload");
   }

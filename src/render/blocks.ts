@@ -509,7 +509,7 @@ export function wave({ c, p }: Ctx) {
 }
 
 export function credit({ p }: Ctx) {
-  const label = "Made with Expressive Profile";
+  const label = "Made with Expressive Readme";
   const size = 12;
   const w = textWidth(label, size, 500) + 4;
   return svg(w, 18, txt(2, 13, label, size, p.onSurfaceVariant, { weight: 500, extra: ' opacity=".7"' }), label, false);
