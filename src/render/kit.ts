@@ -20,7 +20,9 @@ export function textWidth(s: string, size: number, weight = 400) {
 export function wrap(s: string, size: number, width: number, weight = 400, lines = 2) {
   const out: string[] = [];
   let cur = "";
-  for (const word of s.split(/\s+/).filter(Boolean)) {
+  for (const raw of s.split(/\s+/).filter(Boolean)) {
+    // A single word wider than the line (a long URL, say) is cut so it cannot overflow the card.
+    const word = textWidth(raw, size, weight) > width ? fit(raw, size, width, weight) : raw;
     const trial = cur ? `${cur} ${word}` : word;
     if (textWidth(trial, size, weight) <= width || !cur) cur = trial;
     else {

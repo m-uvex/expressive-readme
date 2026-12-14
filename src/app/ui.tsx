@@ -185,7 +185,7 @@ function IconPicker({ onPick, onClose, t, prefer }: { onPick: (v: string) => voi
   const [q, setQ] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    loadAllIcons().then(() => setReady(true));
+    loadAllIcons().then(() => setReady(true)).catch(() => {});
   }, []);
   const list = useMemo(() => {
     const query = q.trim().toLowerCase().replace(/\s+/g, "_");

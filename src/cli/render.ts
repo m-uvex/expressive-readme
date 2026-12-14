@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import core from "../render/core-icons.json";
-import { readme, render, streakOf, type Config, type Data, type Day, type Icons, type Repo } from "../render";
+import { readme, render, streakOf, withDefaults, type Config, type Data, type Day, type Icons, type Repo } from "../render";
 
 const NOISE = new Set(["Inno Setup", "Batchfile", "PowerShell", "VBScript", "Shell", "Makefile", "Dockerfile"]);
 const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
@@ -173,7 +173,7 @@ function hash(s: string) {
 
 // Main
 async function main() {
-  const config: Config = JSON.parse(readFileSync("profile.json", "utf8"));
+  const config = withDefaults(JSON.parse(readFileSync("profile.json", "utf8")) as Config);
   const icons: Icons = structuredClone(core) as Icons;
   if (existsSync(".profile/icons.json")) {
     const own: Icons = JSON.parse(readFileSync(".profile/icons.json", "utf8"));

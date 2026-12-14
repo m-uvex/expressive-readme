@@ -3,7 +3,7 @@ import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react"
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { projectList } from "../render/blocks";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
-import { BLOCKS, defaults, palette, render, REPO_URL, slug, usedIcons, type BlockId, type Config, type Data, type Lang, type ShapeName } from "../render";
+import { defaults, palette, render, REPO_URL, slug, usedIcons, withDefaults, type BlockId, type Config, type Data, type Lang, type ShapeName } from "../render";
 import { buildZip, DEMO, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, profileFiles, store } from "./data";
 import { existingReadme, install, InstallError, requestCode, submitToken, waitForToken, whoami, type DeviceCode } from "./install";
 import { SheetBody, type SheetId } from "./editors";
@@ -36,31 +36,8 @@ function initialLang(): Lang {
 }
 
 function migrate(c: Config | null, lang: Lang): Config {
-  const base = defaults(DEMO_LOGIN, lang);
-  if (!c || c.version !== 1) return base;
-  return {
-    ...base,
-    ...c,
-    hero: { ...base.hero, ...c.hero },
-    about: { ...base.about, ...c.about },
-    stack: { ...base.stack, ...c.stack },
-    projects: { ...base.projects, ...c.projects },
-    stats: { ...base.stats, ...c.stats },
-    buttons: { ...base.buttons, ...c.buttons },
-    streak: { ...base.streak, ...c.streak },
-    socials: { ...base.socials, ...c.socials },
-    order: placeNew(c.order.filter((b) => BLOCKS.includes(b))),
-  };
-}
-
-function placeNew(order: BlockId[]) {
-  const out = [...order];
-  BLOCKS.forEach((b, i) => {
-    if (out.includes(b)) return;
-    const prev = BLOCKS.slice(0, i).reverse().find((x) => out.includes(x));
-    out.splice(prev ? out.indexOf(prev) + 1 : 0, 0, b);
-  });
-  return out;
+  if (!c || c.version !== 1) return defaults(DEMO_LOGIN, lang);
+  return withDefaults(c, lang);
 }
 
 function retranslate<T>(value: T, from: unknown, to: unknown): T {
@@ -196,7 +173,7 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    if (usedIcons(config, data).some((n) => !hasIcon(n))) loadAllIcons().then(() => setIconsTick((x) => x + 1));
+    if (usedIcons(config, data).some((n) => !hasIcon(n))) loadAllIcons().then(() => setIconsTick((x) => x + 1)).catch(() => {});
   }, [config, data]);
 
   const p = useMemo(() => palette(config.seed, config.scheme, dark), [config.seed, config.scheme, dark]);
@@ -317,7 +294,7 @@ export default function App() {
     const ro = new ResizeObserver(([e]) => setK(e.contentRect.width / 840));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [landing]);
 
   const visible = config.order.filter((b) => !config.hidden.includes(b));
   const hidden = config.order.filter((b) => config.hidden.includes(b));

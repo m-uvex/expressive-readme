@@ -67,7 +67,11 @@ function base64(text: string) {
 
 export async function whoami(token: string) {
   const r = await gh(token, "/user");
-  if (r.status !== 200 || !r.body?.login) throw new InstallError("auth");
+  if (r.status !== 200 || !r.body?.login) {
+    // A rejected token would otherwise be reused forever by waitForToken.
+    localStorage.removeItem("ep:gh_token");
+    throw new InstallError("auth");
+  }
   return r.body.login as string;
 }
 

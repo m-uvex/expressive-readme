@@ -10,10 +10,15 @@ export function loadAllIcons() {
   full ??= Promise.all([
     fetch("symbols.json").then((r) => r.json()),
     fetch("brands.json").then((r) => r.json()),
-  ]).then(([s, b]) => {
-    Object.assign(store.symbol, s);
-    Object.assign(store.brand, b);
-  });
+  ])
+    .then(([s, b]) => {
+      Object.assign(store.symbol, s);
+      Object.assign(store.brand, b);
+    })
+    .catch((e) => {
+      full = null; // allow a retry after a transient failure
+      throw e;
+    });
   return full;
 }
 
@@ -88,7 +93,9 @@ async function api(path: string) {
 
 async function toDataUrl(url: string) {
   try {
-    const blob = await (await fetch(url)).blob();
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const blob = await r.blob();
     return await new Promise<string>((res, rej) => {
       const fr = new FileReader();
       fr.onload = () => res(fr.result as string);
@@ -204,7 +211,7 @@ async function fetchProfile(login: string): Promise<Loaded> {
   }));
 
   const own = all.filter((r) => !r.fork);
-  const pins = [...own].sort((a, b) => b.stars - a.stars).slice(0, 4);
+  const pins = [...own].sort((a, b) => b.stars - a.stars).slice(0, 6); // same count as the CLI, so the preview matches the README
   // GitHub has no public REST contribution calendar; exact stats come from the first Actions run.
   const { days, total, streak } = daysFromCalendar({});
   const data: Data = {

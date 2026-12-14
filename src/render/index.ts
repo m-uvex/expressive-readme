@@ -91,6 +91,31 @@ export function defaults(login: string, lang: Lang): Config {
   };
 }
 
+// Adds defaults for fields a saved profile.json from an older version does not have.
+export function withDefaults(c: Config, lang: Lang = "en"): Config {
+  const base = defaults(c.login, lang);
+  const order = [...(c.order ?? [])].filter((b) => BLOCKS.includes(b));
+  BLOCKS.forEach((b, i) => {
+    if (order.includes(b)) return;
+    const prev = BLOCKS.slice(0, i).reverse().find((x) => order.includes(x));
+    order.splice(prev ? order.indexOf(prev) + 1 : 0, 0, b);
+  });
+  return {
+    ...base,
+    ...c,
+    order,
+    hidden: c.hidden ?? base.hidden,
+    hero: { ...base.hero, ...c.hero },
+    about: { ...base.about, ...c.about },
+    stack: { ...base.stack, ...c.stack },
+    projects: { ...base.projects, ...c.projects },
+    stats: { ...base.stats, ...c.stats },
+    streak: { ...base.streak, ...c.streak },
+    socials: { ...base.socials, ...c.socials },
+    buttons: { ...base.buttons, ...c.buttons },
+  };
+}
+
 // Streak
 export function streakOf(counts: number[], todayIncluded = true) {
   let longest = 0;
