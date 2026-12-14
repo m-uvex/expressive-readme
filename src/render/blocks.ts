@@ -482,6 +482,46 @@ export function contrib(ctx: Ctx) {
   return svg(W, h, b.join(""), c.contrib.title, c.motion);
 }
 
+// Heatmap: one square per day for the last 52 weeks, Sunday at the top.
+export function heatmap(ctx: Ctx) {
+  const { c, d, p } = ctx;
+  const h = 256;
+  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
+  b.push(sectionTitle(28, 26, c.heatmap.title, "dashboard", ctx));
+  b.push(txt(28, 86, c.heatmap.caption, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1 }));
+  const DAY = 86400000;
+  const now = new Date();
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const series = d.series ?? [];
+  const count = (t: number) => {
+    const k = series.length - 1 - Math.round((today - t) / DAY);
+    return k >= 0 && k < series.length ? series[k] : 0;
+  };
+  const start = today - new Date(today).getUTCDay() * DAY - 51 * 7 * DAY;
+  const cols = 52;
+  const gap = 4;
+  const cell = (W - 56 - gap * (cols - 1)) / cols;
+  const top = 104;
+  const cells: { x: number; y: number; n: number; today: boolean }[] = [];
+  for (let col = 0; col < cols; col++) {
+    for (let row = 0; row < 7; row++) {
+      const t = start + (col * 7 + row) * DAY;
+      if (t > today) continue;
+      cells.push({ x: 28 + col * (cell + gap), y: top + row * (cell + gap), n: count(t), today: t === today });
+    }
+  }
+  const peak = Math.max(1, ...cells.map((x) => x.n));
+  const levels = levelColors(p);
+  cells.forEach(({ x, y, n, today: isToday }) => {
+    const ring = isToday ? ` stroke="${p.primary}" stroke-width="1.5"` : "";
+    b.push(`<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${cell.toFixed(2)}" height="${cell.toFixed(2)}" rx="3" fill="${levels[level(n, peak)]}"${ring}/>`);
+  });
+  // Legend: the five levels, from none to most (no words, so it reads the same in any language)
+  const lx = W - 28 - (5 * 16 - 4);
+  levels.forEach((col, n) => b.push(`<rect x="${lx + n * 16}" y="226" width="12" height="12" rx="3" fill="${col}"/>`));
+  return svg(W, h, b.join(""), c.heatmap.title, c.motion);
+}
+
 // Streak
 export function streak(ctx: Ctx) {
   const { c, d, p, i } = ctx;

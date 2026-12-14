@@ -1,4 +1,4 @@
-export type BlockId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "wave" | "buttons" | "overview" | "contrib";
+export type BlockId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "wave" | "buttons" | "overview" | "contrib" | "heatmap";
 export type ShapeName = "cookie" | "cookie12" | "clover" | "sunny" | "flower" | "pill" | "soft" | "gem";
 export type AvatarMotion = "halo" | "spin" | "none"; // spinning shape behind, spinning avatar, still
 export type SchemeName = "tonalSpot" | "vibrant" | "expressive" | "fidelity" | "monochrome";
@@ -81,6 +81,7 @@ export interface Config {
   buttons: { items: LinkButton[]; card?: boolean };
   overview: { title: string; caption: string };
   contrib: { title: string; caption: string };
+  heatmap: { title: string; caption: string };
 }
 
 export interface CustomRepo {

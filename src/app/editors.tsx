@@ -6,7 +6,7 @@ import type { Dict } from "./i18n";
 import { activePreset, applyPreset, PRESETS, type PresetId } from "./presets";
 import { bouncy, Button, Field, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch } from "./ui";
 
-export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "style";
+export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "heatmap" | "style";
 
 interface Props {
   c: Config;
@@ -383,7 +383,7 @@ function Buttons({ c, set, t }: Props) {
 }
 
 // Activity cards: a title and a caption
-function CardText({ id, c, set, t }: Props & { id: "overview" | "contrib" }) {
+function CardText({ id, c, set, t }: Props & { id: "overview" | "contrib" | "heatmap" }) {
   const v = c[id];
   const up = (x: Partial<typeof v>) => set((c) => ({ ...c, [id]: { ...c[id], ...x } }));
   return (
@@ -467,7 +467,7 @@ export function SheetBody({ id, ...p }: Props & { id: SheetId; avatarSeed: strin
   if (id === "projects") return <Projects {...p} />;
   if (id === "stats") return <Stats {...p} />;
   if (id === "buttons") return <Buttons {...p} />;
-  if (id === "overview" || id === "contrib") return <CardText id={id} {...p} />;
+  if (id === "overview" || id === "contrib" || id === "heatmap") return <CardText id={id} {...p} />;
   if (id === "streak") return <Streak {...p} />;
   if (id === "socials") return <Socials {...p} />;
   return <Style {...p} />;
