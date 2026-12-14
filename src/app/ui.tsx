@@ -1,6 +1,6 @@
 import { animate, AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { radii, radiiPath, SHAPE_NAMES } from "../render/kit";
+import { radii, radiiPath, SHAPE_NAMES, TEXT_ICON, textIconSize } from "../render/kit";
 import type { Item, ShapeName } from "../render";
 import { hasIcon, loadAllIcons, store } from "./data";
 import type { Dict } from "./i18n";
@@ -10,6 +10,14 @@ export const bouncy = { type: "spring", stiffness: 380, damping: 18 } as const;
 
 // Glyph
 export function Glyph({ name, size = 24, className }: { name: string; size?: number; className?: string }) {
+  if (name.startsWith(TEXT_ICON)) {
+    const label = name.slice(TEXT_ICON.length).trim();
+    return (
+      <svg className={className} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        {label && <text x="12" y="12" textAnchor="middle" dominantBaseline="central" fontSize={textIconSize(label, 24)} fontWeight={700} fill="currentColor">{label}</text>}
+      </svg>
+    );
+  }
   if (name.startsWith("brand:")) {
     const b = store.brand[name.slice(6)];
     return (
@@ -180,8 +188,24 @@ export function IconSelect({ value, onChange, t, prefer }: { value?: string; onC
   );
 }
 
+type PickerTab = "symbols" | "brands" | "text";
+
+function TextIconMaker({ onPick, t }: { onPick: (v: string) => void; t: Dict }) {
+  const [text, setText] = useState("");
+  const label = text.trim();
+  return (
+    <div className="text-maker">
+      <div className="text-maker-preview">{label ? <Glyph name={TEXT_ICON + label} size={64} /> : <span className="note">{t.textIconHint}</span>}</div>
+      <div className="inline">
+        <input className="row-input" autoFocus value={text} maxLength={8} placeholder={t.textIconPlaceholder} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && label && onPick(TEXT_ICON + label)} />
+        <Button disabled={!label} onClick={() => onPick(TEXT_ICON + label)}>{t.textIconUse}</Button>
+      </div>
+    </div>
+  );
+}
+
 function IconPicker({ onPick, onClose, t, prefer }: { onPick: (v: string) => void; onClose: () => void; t: Dict; prefer: "symbols" | "brands" }) {
-  const [tab, setTab] = useState(prefer);
+  const [tab, setTab] = useState<PickerTab>(prefer);
   const [q, setQ] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -217,8 +241,8 @@ function IconPicker({ onPick, onClose, t, prefer }: { onPick: (v: string) => voi
           </label>
           <IconButton icon="close" title={t.close} onClick={onClose} />
         </div>
-        <Segmented value={tab} onChange={setTab} options={[["symbols", t.symbols], ["brands", t.brands]]} />
-        <div className="picker-grid">
+        <Segmented value={tab} onChange={setTab} options={[["symbols", t.symbols], ["brands", t.brands], ["text", t.textIcon]]} />
+        {tab === "text" ? <TextIconMaker onPick={onPick} t={t} /> : <div className="picker-grid">
           {!ready && list.length < 20 && <div className="picker-empty"><Morph shape="cookie12" size={32} spin /> {t.loadingIcons}</div>}
           {ready && !list.length && <div className="picker-empty">{t.noIcons}</div>}
           {list.map(([name, title]) => (
@@ -226,7 +250,7 @@ function IconPicker({ onPick, onClose, t, prefer }: { onPick: (v: string) => voi
               {hasIcon(name) && <Glyph name={name} size={26} />}
             </motion.button>
           ))}
-        </div>
+        </div>}
       </motion.div>
     </motion.div>
   );

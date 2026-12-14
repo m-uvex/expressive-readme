@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import core from "../render/core-icons.json";
-import { pickIcons, readme, render, streakOf, usedIcons, type Config, type Data, type Day, type Icons, type Repo } from "../render";
+import { pickIcons, readme, render, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo } from "../render";
 
 // Icons
 export const store: Icons = structuredClone(core) as Icons;
@@ -23,6 +23,7 @@ export function loadAllIcons() {
 }
 
 export function hasIcon(name: string) {
+  if (name.startsWith(TEXT_ICON)) return true;
   return name.startsWith("brand:") ? !!store.brand[name.slice(6)] : !!store.symbol[name];
 }
 

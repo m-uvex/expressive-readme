@@ -5,6 +5,7 @@ import type { BlockId, Config, Data, Icons, Lang } from "./types";
 
 export * from "./types";
 export { palette } from "./palette";
+export { TEXT_ICON } from "./kit";
 export { REPO_URL, SITE_URL } from "./blocks";
 
 export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "streak", "wave", "buttons"];

@@ -93,7 +93,21 @@ export function shape(kind: ShapeName, cx: number, cy: number, r: number) {
 }
 
 // Icons
+export const TEXT_ICON = "text:";
+
+// A text icon is the user's own label (e.g. "TS" or "Hi!") centred in the icon slot.
+export function textIconSize(label: string, size: number) {
+  const fit = (size * 0.92) / Math.max(textWidth(label, 1, 700), 0.01);
+  return Math.max(size * 0.42, Math.min(size * 0.62, fit)); // long labels may run past the slot rather than become unreadable
+}
+
 export function icon(icons: Icons, name: string, x: number, y: number, size: number, fill: string) {
+  if (name.startsWith(TEXT_ICON)) {
+    const label = name.slice(TEXT_ICON.length).trim();
+    if (!label) return "";
+    const fs = textIconSize(label, size);
+    return txt(x + size / 2, y + size / 2 + fs * 0.36, label, fs, fill, { weight: 700, anchor: "middle" });
+  }
   if (name.startsWith("brand:")) {
     const b = icons.brand[name.slice(6)];
     if (!b) return "";
