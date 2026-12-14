@@ -51,6 +51,12 @@ function demoDays(): (Day | null)[][] {
   return out;
 }
 
+function demoSeries(): number[] {
+  const out: number[] = [];
+  for (let n = 0; n < 366; n++) out.push(n % 11 === 4 ? 0 : Math.max(0, Math.round(3 + 3 * Math.sin(n / 3.1) + 2 * Math.sin(n / 7.3) + (n % 5 === 0 ? 2 : 0))));
+  return out;
+}
+
 const demoRepos: Repo[] = [
   { name: "pixel-garden", url: "#", text: "A cozy pixel art editor that runs in the browser", fork: false, stars: 64, language: "TypeScript", topics: ["design"] },
   { name: "tiny-weather", url: "#", text: "Minimal weather widget for the desktop", fork: false, stars: 31, language: "Rust", topics: [] },
@@ -65,6 +71,7 @@ export const DEMO: Data = {
   followers: 56,
   languages: [["TypeScript", 48], ["Python", 22], ["Rust", 14], ["CSS", 9], ["HTML", 7]],
   days: demoDays(),
+  series: demoSeries(),
   streak: { current: 4, longest: 23 },
   pins: demoRepos,
   all: demoRepos,
@@ -137,7 +144,7 @@ function daysFromCalendar(cal: Record<string, number>) {
     const iso = d.toISOString().slice(0, 10);
     if (iso <= today) series.push(cal[iso] || 0);
   }
-  return { days: out, total, streak: streakOf(series) };
+  return { days: out, total, streak: streakOf(series), series };
 }
 
 type Loaded = { data: Data; avatar: string | null; name: string | null; stale?: boolean; exact?: boolean };
@@ -214,7 +221,7 @@ async function fetchProfile(login: string): Promise<Loaded> {
   const own = all.filter((r) => !r.fork);
   const pins = [...own].sort((a, b) => b.stars - a.stars).slice(0, 6); // same count as the CLI, so the preview matches the README
   // GitHub has no public REST contribution calendar; exact stats come from the first Actions run.
-  const { days, total, streak } = daysFromCalendar({});
+  const { days, total, streak, series } = daysFromCalendar({});
   const data: Data = {
     stars: own.reduce((a, r) => a + r.stars, 0),
     contributions: total,
@@ -222,6 +229,7 @@ async function fetchProfile(login: string): Promise<Loaded> {
     followers: user.followers || 0,
     languages: Object.entries(langSum).sort((a, b) => (b[1] as number) - (a[1] as number)).slice(0, 7),
     days,
+    series,
     streak,
     pins,
     all,
@@ -235,6 +243,7 @@ async function fetchProfile(login: string): Promise<Loaded> {
     data.stars = exact.stars ?? data.stars;
     data.streak = exact.streak ?? data.streak;
     data.days = exact.days ?? data.days;
+    data.series = exact.series ?? data.series;
   }
   return { data, avatar, name: user.name || null, exact: !!exact };
 }

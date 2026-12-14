@@ -6,7 +6,7 @@ import type { Dict } from "./i18n";
 import { activePreset, applyPreset, PRESETS, type PresetId } from "./presets";
 import { bouncy, Button, Field, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch } from "./ui";
 
-export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "style";
+export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "style";
 
 interface Props {
   c: Config;
@@ -382,6 +382,17 @@ function Buttons({ c, set, t }: Props) {
   );
 }
 
+// Overview
+function Overview({ c, set, t }: Props) {
+  const up = (v: Partial<Config["overview"]>) => set((c) => ({ ...c, overview: { ...c.overview, ...v } }));
+  return (
+    <Section>
+      <Field label={t.title} value={c.overview.title} onChange={(title) => up({ title })} maxLength={40} />
+      <Field label={t.caption} value={c.overview.caption} onChange={(caption) => up({ caption })} maxLength={40} />
+    </Section>
+  );
+}
+
 // Style
 export const SEEDS = ["#FF5CA8", "#B36CFF", "#5C7CFF", "#2BB3C0", "#3DAA6B", "#C9A800", "#FF8A3D", "#E5484D"];
 
@@ -455,6 +466,7 @@ export function SheetBody({ id, ...p }: Props & { id: SheetId; avatarSeed: strin
   if (id === "projects") return <Projects {...p} />;
   if (id === "stats") return <Stats {...p} />;
   if (id === "buttons") return <Buttons {...p} />;
+  if (id === "overview") return <Overview {...p} />;
   if (id === "streak") return <Streak {...p} />;
   if (id === "socials") return <Socials {...p} />;
   return <Style {...p} />;

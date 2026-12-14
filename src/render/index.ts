@@ -1,4 +1,4 @@
-import { about, AUTO_ICONS, buttons, card, credit, hero, projectList, projectView, SITE_URL, socials, stack, stats, streak, wave } from "./blocks";
+import { about, AUTO_ICONS, buttons, card, credit, hero, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak, wave } from "./blocks";
 import { esc } from "./kit";
 import { palette } from "./palette";
 import type { BlockId, Config, Data, Icons, Lang } from "./types";
@@ -8,7 +8,9 @@ export { palette } from "./palette";
 export { TEXT_ICON } from "./kit";
 export { REPO_URL, SITE_URL } from "./blocks";
 
-export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "streak", "wave", "buttons"];
+export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "streak", "wave", "buttons", "overview"];
+// Opt-in blocks: off in new setups, and hidden for saved profiles that predate them.
+export const OPTIONAL_BLOCKS: BlockId[] = ["overview"];
 
 // Defaults
 export function defaults(login: string, lang: Lang): Config {
@@ -22,7 +24,7 @@ export function defaults(login: string, lang: Lang): Config {
     motion: true,
     iconFill: true,
     order: [...BLOCKS],
-    hidden: [],
+    hidden: [...OPTIONAL_BLOCKS],
     hero: {
       greeting: ru ? "Привет, я" : "Hi, I'm",
       name: "",
@@ -90,6 +92,7 @@ export function defaults(login: string, lang: Lang): Config {
       fill: "tonal",
       card: true,
     },
+    overview: { title: ru ? "Обзор активности" : "Activity overview", caption: ru ? "Последние 30 дней" : "Last 30 days" },
     buttons: {
       items: [
         { icon: "language", label: ru ? "Мой сайт" : "My website", url: "https://example.com", style: "filled" },
@@ -110,11 +113,14 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
     const prev = BLOCKS.slice(0, i).reverse().find((x) => order.includes(x));
     order.splice(prev ? order.indexOf(prev) + 1 : 0, 0, b);
   });
+  const hidden = [...(c.hidden ?? base.hidden)];
+  const saved = new Set(c.order ?? []);
+  for (const b of OPTIONAL_BLOCKS) if (!saved.has(b) && !hidden.includes(b)) hidden.push(b);
   return {
     ...base,
     ...c,
     order,
-    hidden: c.hidden ?? base.hidden,
+    hidden,
     hero: { ...base.hero, ...c.hero },
     about,
     stack: { ...base.stack, ...c.stack },
@@ -123,6 +129,7 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
     streak: { ...base.streak, ...c.streak },
     socials: { ...base.socials, ...c.socials },
     buttons: { ...base.buttons, ...c.buttons },
+    overview: { ...base.overview, ...c.overview },
   };
 }
 
@@ -190,6 +197,11 @@ export function withFill(icons: Icons): Icons {
   return hit;
 }
 
+// Opt-in blocks render only while they are in the layout.
+function shown(c: Config, id: BlockId) {
+  return c.order.includes(id) && !c.hidden.includes(id);
+}
+
 export function render(c: Config, d: Data, all: Icons, avatar: string | null, themes: ("light" | "dark")[] = ["light", "dark"]) {
   const icons = c.iconFill === false ? all : withFill(all);
   const files: Record<string, string> = {};
@@ -207,6 +219,7 @@ export function render(c: Config, d: Data, all: Icons, avatar: string | null, th
     for (const [name, svg] of Object.entries(socials(ctx))) put(name, svg);
     for (const [name, svg] of Object.entries(buttons(ctx))) put(name, svg);
     put("credit", credit(ctx));
+    if (shown(c, "overview")) put("overview", overview(ctx));
     repos.forEach((r, n) => put(`project-${slug(r.name)}`, card(ctx, r, n)));
   }
   return files;
@@ -243,6 +256,7 @@ export function readme(c: Config, d: Data, files: Record<string, string>) {
     if (id === "stack") parts.push(pic("stack", c.stack.title));
     if (id === "stats") parts.push(pic("stats", c.stats.title));
     if (id === "wave") parts.push(pic("wave", ""));
+    if (id === "overview") parts.push(pic("overview", c.overview.title));
     if (id === "streak") parts.push(pic("streak", c.streak.title));
     if (id === "socials" && c.socials.items.length) {
       const links = c.socials.items.map((s) => ({ url: s.url, alt: s.icon.replace("brand:", "") }));

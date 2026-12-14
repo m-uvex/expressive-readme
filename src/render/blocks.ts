@@ -380,6 +380,60 @@ export function stats(ctx: Ctx) {
   return svg(W, h, b.join(""), s.title, c.motion);
 }
 
+// Activity levels shared by the activity cards: empty, then four steps up to the primary colour.
+export function levelColors(p: Palette) {
+  const base = p.surfaceContainerHighest;
+  return [base, mix(base, p.primary, 0.4), mix(base, p.primary, 0.65), mix(base, p.primary, 0.85), p.primary];
+}
+
+export function level(count: number, peak: number) {
+  return count === 0 ? 0 : Math.min(4, 1 + Math.floor((3 * count) / Math.max(1, peak) + 0.5));
+}
+
+// The last n daily counts, padded at the start with zeros.
+export function lastDays(series: number[], n: number) {
+  const tail = series.slice(-n);
+  return [...Array(Math.max(0, n - tail.length)).fill(0), ...tail];
+}
+
+// Overview: three key numbers and a 30-day bar strip.
+export function overview(ctx: Ctx) {
+  const { c, d, p, i } = ctx;
+  const h = 296;
+  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
+  b.push(sectionTitle(28, 26, c.overview.title, "monitoring", ctx));
+  const tw = (W - 56 - 24) / 3;
+  const tiles: [string, number, string][] = [
+    ["commit", d.contributions, c.stats.contributions],
+    ["local_fire_department", d.streak.current, c.streak.current],
+    ["trophy", d.streak.longest, c.streak.longest],
+  ];
+  tiles.forEach(([ic, value, label], n) => {
+    const tx = 28 + n * (tw + 12);
+    const ty = 86;
+    b.push(`<g class="up" style="animation-delay:${(0.1 + n * 0.08).toFixed(2)}s">`);
+    b.push(`<rect x="${tx.toFixed(1)}" y="${ty}" width="${tw.toFixed(1)}" height="88" rx="24" fill="${p.surfaceContainerHigh}"/>`);
+    b.push(`<path d="${shape(n === 1 ? "sunny" : n === 2 ? "flower" : "cookie", tx + 34, ty + 34, 18)}" fill="${p.primaryContainer}"/>`);
+    b.push(icon(i, ic, tx + 24, ty + 24, 20, p.onPrimaryContainer));
+    b.push(txt(tx + 62, ty + 46, String(value), 28, p.onSurface, { weight: 700 }));
+    b.push(txt(tx + 20, ty + 74, fit(label, 14, tw - 40, 500), 14, p.onSurfaceVariant, { weight: 500 }));
+    b.push("</g>");
+  });
+  b.push(txt(28, 204, c.overview.caption, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.3 }));
+  const days = lastDays(d.series ?? [], 30);
+  const peak = Math.max(1, ...days);
+  const levels = levelColors(p);
+  const gap = 4;
+  const bw = (W - 56 - gap * 29) / 30;
+  const base = 272;
+  days.forEach((count, n) => {
+    const bh = count ? Math.max(8, (56 * count) / peak) : 6;
+    const x = 28 + n * (bw + gap);
+    b.push(pop(`<rect x="${x.toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${(bw / 2).toFixed(1)}" fill="${levels[level(count, peak)]}"/>`, 0.35 + n * 0.02));
+  });
+  return svg(W, h, b.join(""), c.overview.title, c.motion);
+}
+
 // Streak
 export function streak(ctx: Ctx) {
   const { c, d, p, i } = ctx;

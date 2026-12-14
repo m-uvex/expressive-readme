@@ -120,6 +120,7 @@ async function fetchData(login: string): Promise<{ data: Data; userAvatarUrl: st
     if (iso <= today) counts.push(calendarData[iso] || 0);
   }
   const streak = streakOf(counts);
+  const series = counts; // daily totals, oldest first, ending today
   const yearPrefix = `${now.getFullYear()}-`;
   const totalContributions = yearContributions || Object.entries(calendarData)
     .filter(([k]) => k.startsWith(yearPrefix))
@@ -145,6 +146,7 @@ async function fetchData(login: string): Promise<{ data: Data; userAvatarUrl: st
     followers: user.followers || 0,
     languages: topLangs,
     days,
+    series,
     streak,
     pins,
     all,
