@@ -1,4 +1,6 @@
-export type BlockId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "wave" | "buttons" | "overview" | "contrib" | "heatmap" | `divider-${string}`;
+export type Mode = "profile" | "repo";
+export type RepoBlockId = "repostats" | "features" | "install" | "build" | "usage" | "shortcuts" | "architecture" | "languages" | "contributing" | "license";
+export type BlockId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "wave" | "buttons" | "overview" | "contrib" | "heatmap" | RepoBlockId | `divider-${string}`;
 export type DividerShape = "line" | "dashed" | "dotted" | "wave" | "zigzag";
 export type Align = "left" | "center" | "right";
 export type ShapeName = "cookie" | "cookie12" | "clover" | "sunny" | "flower" | "pill" | "soft" | "gem";
@@ -34,7 +36,9 @@ export interface Override {
 
 export interface Config {
   version: 1;
-  login: string;
+  mode?: Mode; // profile when absent: saved setups from before repository mode
+  login: string; // GitHub user or organization; in repository mode, the owner of the repository
+  repoName?: string;
   kind?: "user" | "org"; // organization: README goes to <org>/.github under profile/
   seed: string;
   seedFromAvatar?: boolean;
@@ -86,6 +90,33 @@ export interface Config {
   contrib: { title: string; caption: string };
   heatmap: { title: string; caption: string };
   dividers: Divider[]; // each one is a block named divider-<id>
+  repostats: { title: string; stars: string; forks: string; issues: string; release: string; noRelease: string; passing: string; failing: string; running: string };
+  features: { title: string; groups: Group[] };
+  install: CodeCard;
+  build: CodeCard;
+  usage: CodeCard;
+  shortcuts: { title: string; items: Shortcut[] };
+  architecture: { title: string; items: Entry[] };
+  languages: { title: string };
+  contributing: { title: string; contributeTitle: string; text: string; translateTitle: string; translate: string };
+  license: { title: string; name: string; text: string };
+}
+
+// A card with a short caption and a block of commands.
+export interface CodeCard {
+  title: string;
+  caption: string;
+  lines: string[];
+}
+
+export interface Shortcut {
+  keys: string; // "Ctrl+K"
+  label: string;
+}
+
+export interface Entry {
+  name: string;
+  text: string;
 }
 
 export interface Divider {
@@ -120,7 +151,17 @@ export interface Day {
   today?: boolean;
 }
 
+export interface RepoInfo {
+  forks: number;
+  issues: number;
+  license: string;
+  release: { tag: string; date: string } | null;
+  ci: { state: "passing" | "failing" | "running" } | null;
+  topics: string[];
+}
+
 export interface Data {
+  repo?: RepoInfo; // repository mode: the figures behind the stats card
   stars: number;
   contributions: number;
   repos: number;

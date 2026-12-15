@@ -17,6 +17,16 @@ export function textWidth(s: string, size: number, weight = 400) {
   return w * size;
 }
 
+// Code is set in the reader's own monospace font, so widths are estimates: a character is about 0.6 of the size.
+export const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace";
+export const monoWidth = (s: string, size: number) => [...s].length * size * 0.6;
+
+export function monoFit(s: string, size: number, width: number) {
+  const max = Math.max(1, Math.floor(width / (size * 0.6)));
+  const chars = [...s];
+  return chars.length <= max ? s : chars.slice(0, max - 1).join("").trimEnd() + "…";
+}
+
 export function wrap(s: string, size: number, width: number, weight = 400, lines = 2) {
   const out: string[] = [];
   let cur = "";
@@ -122,9 +132,10 @@ export function icon(icons: Icons, name: string, x: number, y: number, size: num
 // Svg
 export function txt(
   x: number, y: number, s: string, size: number, fill: string,
-  o: { weight?: number; cls?: string; delay?: number; anchor?: string; extra?: string } = {},
+  o: { weight?: number; cls?: string; delay?: number; anchor?: string; extra?: string; mono?: boolean } = {},
 ) {
   let style = `font-size:${size}px;font-weight:${o.weight ?? 400};`;
+  if (o.mono) style += `font-family:${MONO};font-variation-settings:normal;`;
   if (o.delay !== undefined) style += `animation-delay:${o.delay.toFixed(2)}s;`;
   const c = o.cls ? ` class="${o.cls}"` : "";
   return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${fill}" text-anchor="${o.anchor ?? "start"}" style="${style}"${c}${o.extra ?? ""}>${esc(s)}</text>`;

@@ -1,5 +1,5 @@
 import { chip, esc, fit, icon, mix, pop, shape, svg, textWidth, txt, wrap } from "./kit";
-import type { Config, Data, Divider, DividerShape, Icons, LinkButton, Palette, Repo, ShapeName, Social } from "./types";
+import type { Config, Data, Divider, DividerShape, Group, Icons, LinkButton, Palette, Repo, ShapeName, Social } from "./types";
 
 export const W = 840;
 export const CARD_SHAPES: ShapeName[] = ["cookie", "clover", "sunny", "flower"];
@@ -20,7 +20,7 @@ const ICON_RULES: [string[], string][] = [
   [["terminal", "cli", "shell", "dotfiles", "hyprland"], "terminal"],
 ];
 
-const LANG_ICONS: Record<string, string> = {
+export const LANG_ICONS: Record<string, string> = {
   Rust: "brand:rust",
   Python: "brand:python",
   TypeScript: "brand:typescript",
@@ -41,14 +41,14 @@ const LANG_ICONS: Record<string, string> = {
 
 export const AUTO_ICONS = [...new Set([...ICON_RULES.map(([, n]) => n), ...Object.values(LANG_ICONS), "code"])];
 
-interface Ctx {
+export interface Ctx {
   c: Config;
   d: Data;
   p: Palette;
   i: Icons;
 }
 
-function sectionTitle(x: number, y: number, label: string, ic: string, { p, i }: Ctx, delay = 0) {
+export function sectionTitle(x: number, y: number, label: string, ic: string, { p, i }: Ctx, delay = 0) {
   const tile = `<path class="pop" style="animation-delay:${delay.toFixed(2)}s" d="${shape("cookie", x + 20, y + 20, 20)}" fill="${p.primaryContainer}"/>`;
   const glyph = pop(icon(i, ic, x + 9, y + 9, 22, p.onPrimaryContainer), delay + 0.05);
   return tile + glyph + txt(x + 54, y + 28, fit(label, 24, W - x - 82, 600), 24, p.onSurface, { weight: 600, cls: "up", delay });
@@ -82,7 +82,7 @@ export function hero(ctx: Ctx, avatar: string | null) {
   }
   b.push("</g>");
   const x = 294;
-  const name = c.hero.name || c.login;
+  const name = c.hero.name || (c.mode === "repo" && c.repoName) || c.login;
   const room = W - x - 40;
   const size = Math.min(68, room / Math.max(1, textWidth(name, 1, 700)));
   b.push(txt(x, 92, c.hero.greeting, 22, p.onSurfaceVariant, { weight: 500, cls: "up", delay: 0.1 }));
@@ -147,13 +147,14 @@ function typing(lines: string[], x: number, p: Palette): [string, string] {
 }
 
 // About
-export function about(ctx: Ctx) {
+// A card of icon rows, optionally split into categories. About and features share it.
+export function groupCard(ctx: Ctx, title: string, titleIcon: string, groups: Group[]) {
   const { c, p, i } = ctx;
   const row = 54;
   const b: string[] = [];
   let y = 86;
   let n = 0;
-  c.about.groups.forEach((group, gi) => {
+  groups.forEach((group, gi) => {
     if (gi) y += 14;
     if (group.title) b.push(txt(28, y + 14, group.title.toUpperCase(), 12, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1, extra: ' letter-spacing="1.4"' }));
     if (group.title) y += 26;
@@ -171,8 +172,12 @@ export function about(ctx: Ctx) {
     });
   });
   const h = y + 6;
-  const head = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`, sectionTitle(28, 26, c.about.title, "favorite", ctx)];
-  return svg(W, h, head.join("") + b.join(""), c.about.title, c.motion);
+  const head = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`, sectionTitle(28, 26, title, titleIcon, ctx)];
+  return svg(W, h, head.join("") + b.join(""), title, c.motion);
+}
+
+export function about(ctx: Ctx) {
+  return groupCard(ctx, ctx.c.about.title, "favorite", ctx.c.about.groups);
 }
 
 // Stack

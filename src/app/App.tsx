@@ -3,15 +3,17 @@ import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react"
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { projectList } from "../render/blocks";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
-import { defaults, palette, render, REPO_URL, slug, usedIcons, withDefaults, type BlockId, type Config, type Data, type Lang, type ShapeName } from "../render";
-import { buildZip, DEMO, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, PROFILE_REPO, profileFiles, store } from "./data";
+import { applyRepo, defaults, palette, render, repoDefaults, REPO_URL, slug, usedIcons, withDefaults, type BlockId, type Config, type Data, type Lang, type Mode, type ShapeName } from "../render";
+import { buildZip, DEMO, DEMO_REPO, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, loadRepo, PROFILE_REPO, profileFiles, store } from "./data";
 import { existingReadme, install, InstallError, requestCode, submitToken, waitForToken, whoami, type DeviceCode } from "./install";
 import { SheetBody, type SheetId } from "./editors";
 import { DICTS, type Dict } from "./i18n";
-import { bouncy, Button, Glyph, IconButton, Morph, spring, useCycle } from "./ui";
+import { bouncy, Button, Glyph, IconButton, Morph, Segmented, spring, useCycle } from "./ui";
 
 type Theme = "system" | "light" | "dark";
 const DEMO_LOGIN = "nova";
+const DEMO_REPO_NAME = "pixel-garden";
+const CONFIG_KEY = { profile: "ep:config", repo: "ep:config:repo" } as const;
 const CYCLE: ShapeName[] = ["cookie", "clover", "sunny", "flower", "gem", "soft", "cookie12"];
 
 // Storage
@@ -35,9 +37,20 @@ function initialLang(): Lang {
   return saved ?? "en";
 }
 
-function migrate(c: Config | null, lang: Lang): Config {
-  if (!c || c.version !== 1) return defaults(DEMO_LOGIN, lang);
-  return withDefaults(c, lang);
+const demoConfig = (mode: Mode, lang: Lang) => (mode === "repo" ? repoDefaults(DEMO_LOGIN, DEMO_REPO_NAME, lang) : defaults(DEMO_LOGIN, lang));
+
+function migrate(c: Config | null, lang: Lang, mode: Mode = "profile"): Config {
+  if (!c || c.version !== 1) return demoConfig(mode, lang);
+  return withDefaults({ ...c, mode: c.mode ?? mode }, lang);
+}
+
+// Each mode keeps its own setup, data and address, so switching back restores what was there.
+interface Snapshot {
+  config: Config;
+  data: Data;
+  avatar: string | null;
+  exact: boolean;
+  input: string;
 }
 
 function retranslate<T>(value: T, from: unknown, to: unknown): T {
@@ -144,27 +157,37 @@ export default function App() {
   const t = DICTS[lang];
   const [shared] = useState(sharedFromHash);
   const [from] = useState(() => new URLSearchParams(location.search).get("from"));
-  const [config, setConfig] = useState<Config>(() => migrate(shared ?? read<Config | null>("ep:config", null), lang));
+  const [config, setConfig] = useState<Config>(() => {
+    if (shared) return migrate(shared, lang, shared.mode ?? "profile");
+    const mode = read<Mode>("ep:mode", "profile");
+    return migrate(read<Config | null>(CONFIG_KEY[mode], null), lang, mode);
+  });
+  const mode: Mode = config.mode === "repo" ? "repo" : "profile";
+  const stash = useRef<Partial<Record<Mode, Snapshot>>>({});
   const [theme, setTheme] = useState<Theme>(() => read<Theme>("ep:theme", "system"));
   const dark = useDark(theme);
   const wide = useWide();
-  const [data, setData] = useState<Data>(DEMO);
+  const [data, setData] = useState<Data>(() => (config.mode === "repo" && config.login === DEMO_LOGIN ? DEMO_REPO : DEMO));
   const [exact, setExact] = useState(false);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [avatarSeed, setAvatarSeed] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [input, setInput] = useState(config.login === DEMO_LOGIN ? "" : config.login);
+  const [input, setInput] = useState(config.login === DEMO_LOGIN ? "" : mode === "repo" ? `${config.login}/${config.repoName}` : config.login);
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
   const [iconsTick, setIconsTick] = useState(0);
-  const isDemo = config.login === DEMO_LOGIN;
+  const isDemo = config.login === DEMO_LOGIN && (mode === "profile" || config.repoName === DEMO_REPO_NAME);
+  const demoData = mode === "repo" ? DEMO_REPO : DEMO;
   const [landing, setLanding] = useState(Boolean(from));
   const field = useRef<HTMLInputElement>(null);
 
   const set = useCallback((fn: (c: Config) => Config) => setConfig(fn), []);
 
-  useEffect(() => write("ep:config", config), [config]);
+  useEffect(() => {
+    write(CONFIG_KEY[mode], config);
+    write("ep:mode", mode);
+  }, [config, mode]);
   useEffect(() => write("ep:theme", theme), [theme]);
   useEffect(() => {
     write("ep:lang", lang);
@@ -213,8 +236,61 @@ export default function App() {
     [t],
   );
 
+  // Repository mode. Typing owner/name fills the cards from the repository; a page reload only refreshes figures.
+  const loadRepository = useCallback(
+    async (address: string, fill: boolean) => {
+      if (!address.trim()) return;
+      setLoading(true);
+      try {
+        const r = await loadRepo(address);
+        if (r.stale) setToast(t.stale);
+        setData(r.data);
+        setExact(false);
+        setAvatar(r.avatar);
+        setInput(`${r.facts.owner}/${r.facts.name}`);
+        if (fill) {
+          setConfig((c) => applyRepo(c, r.facts, lang));
+          setToast(t.repoFilled);
+        } else setConfig((c) => ({ ...c, login: r.facts.owner, repoName: r.facts.name }));
+      } catch (e) {
+        if (e instanceof LoadError && e.message === "limit" && e.reset) {
+          setToast(t.limitAt.replace("{time}", e.reset.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })));
+        } else setToast(e instanceof LoadError ? (t as unknown as Record<string, string>)[e.message] ?? t.failed : t.failed);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [t, lang],
+  );
+
+  const switchMode = (next: Mode) => {
+    if (next === mode) return;
+    stash.current[mode] = { config, data, avatar, exact, input };
+    const kept = stash.current[next];
+    const snap: Snapshot = kept ?? {
+      config: migrate(read<Config | null>(CONFIG_KEY[next], null), lang, next),
+      data: next === "repo" ? DEMO_REPO : DEMO,
+      avatar: null,
+      exact: false,
+      input: "",
+    };
+    setSheet(null);
+    setConfig(snap.config);
+    setData(snap.data);
+    setAvatar(snap.avatar);
+    setExact(snap.exact);
+    setInput(snap.input);
+    // A saved real project is brought up to date the first time its mode is opened.
+    if (!kept && !(snap.config.login === DEMO_LOGIN)) {
+      if (next === "repo") loadRepository(`${snap.config.login}/${snap.config.repoName}`, false);
+      else load(snap.config.login);
+    }
+  };
+
+  const submit = () => (mode === "repo" ? loadRepository(input, true) : load(input));
+
   useEffect(() => {
-    if (!isDemo && !from) load(config.login);
+    if (!isDemo && !from) mode === "repo" ? loadRepository(`${config.login}/${config.repoName}`, false) : load(config.login);
     if (shared) {
       setToast(t.shared);
       history.replaceState(null, "", location.pathname + location.search);
@@ -250,7 +326,7 @@ export default function App() {
     history.replaceState(null, "", location.pathname);
     setConfig(next);
     setInput("");
-    setData(DEMO);
+    setData(next.mode === "repo" ? DEMO_REPO : DEMO);
     setAvatar(null);
     setLanding(false);
     setTimeout(() => field.current?.focus(), 400);
@@ -280,7 +356,10 @@ export default function App() {
 
   const switchLang = () => {
     const next: Lang = lang === "en" ? "ru" : "en";
-    setConfig((c) => retranslate(c, defaults(c.login, lang), defaults(c.login, next)));
+    setConfig((c) => {
+      const mk = (l: Lang) => (c.mode === "repo" ? repoDefaults(c.login, c.repoName ?? "", l) : defaults(c.login, l));
+      return retranslate(c, mk(lang), mk(next));
+    });
     setLang(next);
   };
 
@@ -330,7 +409,7 @@ export default function App() {
 
   const download = async () => {
     if (isDemo) {
-      setToast(t.needLogin);
+      setToast(mode === "repo" ? t.needRepo : t.needLogin);
       field.current?.focus();
       return;
     }
@@ -339,7 +418,7 @@ export default function App() {
 
   const reset = () => {
     if (!confirm(t.resetConfirm)) return;
-    setConfig(defaults(config.login, lang));
+    setConfig(mode === "repo" ? repoDefaults(config.login, config.repoName ?? "", lang) : defaults(config.login, lang));
   };
 
   const shiftForSheet = wide && sheet ? 440 : 0;
@@ -372,11 +451,11 @@ export default function App() {
           className="login"
           onSubmit={(e) => {
             e.preventDefault();
-            load(input);
+            submit();
           }}
         >
           <Glyph name="brand:github" size={22} />
-          <input ref={field} value={input} onChange={(e) => setInput(e.target.value)} placeholder={t.login} spellCheck={false} autoCapitalize="off" aria-label={t.login} />
+          <input ref={field} value={input} onChange={(e) => setInput(e.target.value)} placeholder={mode === "repo" ? t.loginRepo : t.login} spellCheck={false} autoCapitalize="off" aria-label={mode === "repo" ? t.loginRepo : t.login} />
           <AnimatePresence mode="wait" initial={false}>
             {loading ? (
               <motion.span key="l" className="login-state" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={bouncy}>
@@ -389,6 +468,7 @@ export default function App() {
             )}
           </AnimatePresence>
         </form>
+        <Segmented className="mode-switch" value={mode} onChange={switchMode} options={[["profile", t.modeProfile], ["repo", t.modeRepo]]} />
         <div className="actions">
           <IconButton icon="share" title={t.share} onClick={share} />
           <IconButton icon="palette" title={t.style} onClick={() => setSheet(sheet === "style" ? null : "style")} active={sheet === "style"} />
@@ -411,10 +491,10 @@ export default function App() {
       <main className="stage">
         <motion.div className="stage-inner" animate={{ paddingRight: shiftForSheet }} transition={spring}>
           <AnimatePresence initial={false}>
-            {(isDemo || data !== DEMO) && (
+            {(isDemo || data !== demoData) && (
               <motion.div key={isDemo ? "demo" : "live"} className="banner" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring}>
                 <Glyph name="info" size={20} />
-                <span>{isDemo ? t.demo : exact ? t.previewExact : t.preview}</span>
+                <span>{isDemo ? (mode === "repo" ? t.demoRepo : t.demo) : mode === "repo" ? t.previewRepo : exact ? t.previewExact : t.preview}</span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -422,7 +502,7 @@ export default function App() {
           <div className={`paper${dark ? " dark" : ""}`}>
             <div className="paper-head">
               <Glyph name="book_2" size={16} />
-              <span>{config.login} / {config.kind === "org" ? "profile/README.md" : "README.md"}</span>
+              <span>{mode === "repo" ? `${config.login}/${config.repoName} / README.md` : `${config.login} / ${config.kind === "org" ? "profile/README.md" : "README.md"}`}</span>
             </div>
             <Reorder.Group
               ref={body}
@@ -483,6 +563,7 @@ export default function App() {
             data={data}
             avatar={avatar}
             onLogin={(login) => setConfig((c) => ({ ...c, login, kind: "user" }))}
+            mode={mode}
             onClose={() => setDialog(false)}
           />
         )}
@@ -607,7 +688,7 @@ function Sheet({ title, children, onClose, wide, t }: { title: string; children:
 
 type Phase = "choose" | "zip" | "code" | "confirm" | "work" | "done" | "error";
 
-function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; config: Config; data: Data; avatar: string | null; onLogin: (l: string) => void; onClose: () => void }) {
+function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dict; config: Config; data: Data; avatar: string | null; onLogin: (l: string) => void; onClose: () => void; mode: Mode }) {
   const [phase, setPhase] = useState<Phase>("choose");
   const [code, setCode] = useState<DeviceCode | null>(null);
   const [step, setStep] = useState(0);
@@ -624,12 +705,14 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
     setPhase("error");
   };
 
-  const org = config.kind === "org";
+  const repo = mode === "repo";
+  const org = !repo && config.kind === "org";
+  const target = (who: string) => (repo ? config.repoName ?? who : PROFILE_REPO(who, org));
   const upload = async (who: string) => {
     setPhase("work");
     await loadRenderer();
     const c = { ...config, login: who };
-    await install(token.current, who, profileFiles(c, data, avatar), setStep, PROFILE_REPO(who, org), org);
+    await install(token.current, who, profileFiles(c, data, avatar), setStep, target(who), org, !repo);
     setPhase("done");
   };
 
@@ -643,11 +726,12 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
       token.current = await waitForToken(dc, abort.current.signal);
       const who = await whoami(token.current);
       // An organization is installed by one of its members, so the target stays the organization.
-      const target = org ? config.login : who;
-      setLogin(target);
-      if (!org && who !== config.login) onLogin(who);
-      if (await existingReadme(token.current, target, PROFILE_REPO(target, org), org)) setPhase("confirm");
-      else await upload(target);
+      // A repository belongs to its owner, whoever signs in.
+      const owner = org || repo ? config.login : who;
+      setLogin(owner);
+      if (!org && !repo && who !== config.login) onLogin(who);
+      if (await existingReadme(token.current, owner, target(owner), org, repo ? ".readme/readme.json" : "profile.json")) setPhase("confirm");
+      else await upload(owner);
     } catch (e) {
       fail(e);
     }
@@ -687,7 +771,7 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
       </>
     ));
   } else if (phase === "zip") {
-    content = panel("zip", <ZipSteps t={t} login={config.login} org={org} onAgain={() => buildZip(config, data, avatar)} />);
+    content = panel("zip", <ZipSteps t={t} login={config.login} org={org} repo={repo ? config.repoName : undefined} onAgain={() => buildZip(config, data, avatar)} />);
   } else if (phase === "code") {
     content = panel("code", (
       <div className="get-center">
@@ -721,8 +805,8 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
     content = panel("confirm", (
       <div className="get-center">
         <Glyph name="info" size={40} className="get-icon" />
-        <h2>{t.replaceTitle}</h2>
-        <p>{t.replaceText.replace("{repo}", `${login}/${PROFILE_REPO(login, org)}`)}</p>
+        <h2>{repo ? t.repoReplaceTitle : t.replaceTitle}</h2>
+        <p>{(repo ? t.repoReplaceText : t.replaceText).replace("{repo}", `${login}/${target(login)}`)}</p>
         <div className="dialog-actions">
           <Button kind="text" onClick={onClose}>{t.cancel}</Button>
           <Button onClick={() => upload(login).catch(fail)}>{t.replace}</Button>
@@ -750,8 +834,8 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
         <h2>{t.doneTitle}</h2>
         <p>{t.doneText}</p>
         <div className="dialog-actions center">
-          <Button kind="tonal" icon="monitoring" href={`https://github.com/${login}/${PROFILE_REPO(login, org)}/actions/workflows/update.yml`}>{t.openActions}</Button>
-          <Button icon="person" href={`https://github.com/${login}`}>{t.openProfile}</Button>
+          <Button kind="tonal" icon="monitoring" href={`https://github.com/${login}/${target(login)}/actions/workflows/${repo ? "update-readme.yml" : "update.yml"}`}>{t.openActions}</Button>
+          <Button icon={repo ? "book_2" : "person"} href={repo ? `https://github.com/${login}/${target(login)}` : `https://github.com/${login}`}>{repo ? t.openRepo : t.openProfile}</Button>
         </div>
       </div>
     ));
@@ -778,8 +862,14 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose }: { t: Dict; con
   );
 }
 
-function ZipSteps({ t, login, org, onAgain }: { t: Dict; login: string; org: boolean; onAgain: () => void }) {
-  const steps: [string, ReactNode][] = [
+function ZipSteps({ t, login, org, repo, onAgain }: { t: Dict; login: string; org: boolean; repo?: string; onAgain: () => void }) {
+  const steps: [string, ReactNode][] = repo
+    ? [
+        [t.repoDl1, <Button kind="tonal" icon="open_in_new" href={`https://github.com/${login}/${repo}`}>{t.repoDl1Btn}</Button>],
+        [t.repoDl2, null],
+        [t.repoDl3, null],
+      ]
+    : [
     [org ? t.dl1Org : t.dl1, <Button kind="tonal" icon="add" href={org ? `https://github.com/organizations/${login}/repositories/new` : "https://github.com/new"}>{t.dl1Btn}</Button>],
     [org ? t.dl2Org : t.dl2, <Button kind="tonal" icon="open_in_new" href={`https://github.com/${login}/${PROFILE_REPO(login, org)}`}>{t.dl2Btn}</Button>],
     [t.dl3, null],

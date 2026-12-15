@@ -3,10 +3,10 @@ import { useState } from "react";
 import { projectList, projectView } from "../render/blocks";
 import type { Align, Config, Data, Divider, DividerShape, Repo, SchemeName } from "../render";
 import type { Dict } from "./i18n";
-import { activePreset, applyPreset, PRESETS, type PresetId } from "./presets";
-import { bouncy, Button, Field, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch } from "./ui";
+import { activePreset, applyPreset, presetsFor } from "./presets";
+import { bouncy, Button, Field, FieldList, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch } from "./ui";
 
-export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "heatmap" | "style" | `divider-${string}`;
+export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "heatmap" | "repostats" | "features" | "install" | "build" | "usage" | "shortcuts" | "architecture" | "languages" | "contributing" | "license" | "style" | `divider-${string}`;
 
 interface Props {
   c: Config;
@@ -23,7 +23,7 @@ function Hero({ c, set, t }: Props) {
     <>
       <Section>
         <Field label={t.greeting} value={h.greeting} onChange={(greeting) => up({ greeting })} maxLength={40} />
-        <Field label={t.name} value={h.name} placeholder={c.login || t.namePlaceholder} onChange={(name) => up({ name })} maxLength={32} />
+        <Field label={t.name} value={h.name} placeholder={(c.mode === "repo" ? c.repoName : c.login) || t.namePlaceholder} onChange={(name) => up({ name })} maxLength={32} />
         <Field label={t.subtitle} value={h.subtitle} onChange={(subtitle) => up({ subtitle })} multiline maxLength={140} />
         <Switch label={t.typing} value={h.typing} onChange={(typing) => up({ typing })} />
       </Section>
@@ -43,14 +43,14 @@ function Hero({ c, set, t }: Props) {
 }
 
 // About
-function About({ c, set, t }: Props) {
-  const groups = c.about.groups;
-  const up = (v: Partial<Config["about"]>) => set((c) => ({ ...c, about: { ...c.about, ...v, items: undefined } }));
+function Groups({ id, c, set, t }: Props & { id: "about" | "features" }) {
+  const groups = c[id].groups;
+  const up = (v: Partial<Config["about"]>) => set((c) => ({ ...c, [id]: { ...c[id], ...v, ...(id === "about" ? { items: undefined } : {}) } }));
   const upGroup = (i: number, v: Partial<Config["about"]["groups"][number]>) => up({ groups: groups.map((g, j) => (j === i ? { ...g, ...v } : g)) });
   return (
     <>
       <Section>
-        <Field label={t.title} value={c.about.title} onChange={(title) => up({ title })} maxLength={40} />
+        <Field label={t.title} value={c[id].title} onChange={(title) => up({ title })} maxLength={40} />
       </Section>
       <AnimatePresence initial={false}>
         {groups.map((g, i) => (
@@ -432,23 +432,170 @@ function DividerEditor({ id, c, set, t, onRemove }: Props & { id: string; onRemo
   );
 }
 
+// Repository stats: the title and the labels under each figure
+function RepoStats({ c, set, t }: Props) {
+  const s = c.repostats;
+  const up = (v: Partial<Config["repostats"]>) => set((c) => ({ ...c, repostats: { ...c.repostats, ...v } }));
+  return (
+    <>
+      <Section>
+        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
+      </Section>
+      <Section title={t.tiles}>
+        <div className="grid2">
+          <Field value={s.stars} onChange={(stars) => up({ stars })} maxLength={24} />
+          <Field value={s.forks} onChange={(forks) => up({ forks })} maxLength={24} />
+          <Field value={s.issues} onChange={(issues) => up({ issues })} maxLength={24} />
+          <Field value={s.release} onChange={(release) => up({ release })} maxLength={24} />
+        </div>
+        <Field label={t.statNoRelease} value={s.noRelease} onChange={(noRelease) => up({ noRelease })} maxLength={24} />
+      </Section>
+      <Section title={t.statLabels}>
+        <Field label={t.statPassing} value={s.passing} onChange={(passing) => up({ passing })} maxLength={30} />
+        <Field label={t.statFailing} value={s.failing} onChange={(failing) => up({ failing })} maxLength={30} />
+        <Field label={t.statRunning} value={s.running} onChange={(running) => up({ running })} maxLength={30} />
+      </Section>
+    </>
+  );
+}
+
+// Installation, build and usage: a title, a caption and a list of commands
+function CodeCard({ id, c, set, t }: Props & { id: "install" | "build" | "usage" }) {
+  const v = c[id];
+  const up = (x: Partial<typeof v>) => set((c) => ({ ...c, [id]: { ...c[id], ...x } }));
+  return (
+    <>
+      <Section>
+        <Field label={t.title} value={v.title} onChange={(title) => up({ title })} maxLength={40} />
+        <Field label={t.caption} value={v.caption} onChange={(caption) => up({ caption })} multiline maxLength={140} />
+      </Section>
+      <Section title={t.commands}>
+        <p className="note">{t.commandsNote}</p>
+        <FieldList
+          items={v.lines}
+          onChange={(lines) => up({ lines })}
+          t={t}
+          max={10}
+          fresh=""
+          fields={[{ get: (x) => x, set: (_, s) => s, placeholder: t.commandsPlaceholder, mono: true }]}
+        />
+      </Section>
+    </>
+  );
+}
+
+function Shortcuts({ c, set, t }: Props) {
+  const s = c.shortcuts;
+  const up = (v: Partial<Config["shortcuts"]>) => set((c) => ({ ...c, shortcuts: { ...c.shortcuts, ...v } }));
+  return (
+    <>
+      <Section>
+        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
+      </Section>
+      <Section title={t.blocks.shortcuts}>
+        <p className="note">{t.shortcutsNote}</p>
+        <FieldList
+          items={s.items}
+          onChange={(items) => up({ items })}
+          t={t}
+          max={8}
+          fresh={{ keys: "", label: "" }}
+          fields={[
+            { get: (x) => x.keys, set: (x, keys) => ({ ...x, keys }), placeholder: t.keysPlaceholder, narrow: true },
+            { get: (x) => x.label, set: (x, label) => ({ ...x, label }), placeholder: t.actionPlaceholder },
+          ]}
+        />
+      </Section>
+    </>
+  );
+}
+
+function Architecture({ c, set, t }: Props) {
+  const a = c.architecture;
+  const up = (v: Partial<Config["architecture"]>) => set((c) => ({ ...c, architecture: { ...c.architecture, ...v } }));
+  return (
+    <>
+      <Section>
+        <Field label={t.title} value={a.title} onChange={(title) => up({ title })} maxLength={40} />
+      </Section>
+      <Section title={t.items}>
+        <FieldList
+          items={a.items}
+          onChange={(items) => up({ items })}
+          t={t}
+          max={8}
+          fresh={{ name: "", text: "" }}
+          fields={[
+            { get: (x) => x.name, set: (x, name) => ({ ...x, name }), placeholder: t.entryNamePlaceholder, mono: true, narrow: true },
+            { get: (x) => x.text, set: (x, text) => ({ ...x, text }), placeholder: t.entryText },
+          ]}
+        />
+      </Section>
+    </>
+  );
+}
+
+function Languages({ c, set, t }: Props) {
+  return (
+    <Section>
+      <Field label={t.title} value={c.languages.title} onChange={(title) => set((c) => ({ ...c, languages: { ...c.languages, title } }))} maxLength={40} />
+      <p className="note">{t.languagesNote}</p>
+    </Section>
+  );
+}
+
+function Contributing({ c, set, t }: Props) {
+  const s = c.contributing;
+  const up = (v: Partial<Config["contributing"]>) => set((c) => ({ ...c, contributing: { ...c.contributing, ...v } }));
+  return (
+    <>
+      <Section>
+        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
+      </Section>
+      <Section title={t.contributeTitle}>
+        <Field label={t.tileTitle} value={s.contributeTitle} onChange={(contributeTitle) => up({ contributeTitle })} maxLength={30} />
+        <Field label={t.tileText} value={s.text} onChange={(text) => up({ text })} multiline maxLength={220} />
+      </Section>
+      <Section title={t.translateTile}>
+        <Field label={t.tileTitle} value={s.translateTitle} onChange={(translateTitle) => up({ translateTitle })} maxLength={30} />
+        <Field label={t.tileText} value={s.translate} onChange={(translate) => up({ translate })} multiline maxLength={220} />
+        <p className="note">{t.translateNote}</p>
+      </Section>
+    </>
+  );
+}
+
+function License({ c, set, t }: Props) {
+  const s = c.license;
+  const up = (v: Partial<Config["license"]>) => set((c) => ({ ...c, license: { ...c.license, ...v } }));
+  return (
+    <Section>
+      <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
+      <Field label={t.licenseName} value={s.name} onChange={(name) => up({ name })} maxLength={40} />
+      <Field label={t.licenseText} value={s.text} onChange={(text) => up({ text })} multiline maxLength={160} />
+    </Section>
+  );
+}
+
 // Style
 export const SEEDS = ["#FF5CA8", "#B36CFF", "#5C7CFF", "#2BB3C0", "#3DAA6B", "#C9A800", "#FF8A3D", "#E5484D"];
 
 function Style({ c, set, t, avatarSeed, onReset, onImage }: Props & { avatarSeed: string | null; onReset: () => void; onImage: (f: File) => void }) {
   const preset = activePreset(c);
+  const presets = presetsFor(c);
+  const names: Record<string, string> = c.mode === "repo" ? t.repoPresets : t.presets;
   return (
     <>
       <Section title={t.templates}>
         <div className="presets">
-          {(Object.keys(PRESETS) as PresetId[]).map((id) => (
+          {Object.keys(presets).map((id) => (
             <motion.button key={id} type="button" className={`preset${preset === id ? " on" : ""}`} onClick={() => set((c) => applyPreset(c, id))} whileTap={{ scale: 0.94 }} transition={bouncy}>
               <span className="preset-bars">
-                {PRESETS[id].filter((b) => b !== "wave").slice(0, 5).map((b) => (
+                {presets[id].filter((b) => b !== "wave").slice(0, 5).map((b) => (
                   <span key={b} className={`bar bar-${b}`} />
                 ))}
               </span>
-              <span>{t.presets[id]}</span>
+              <span>{names[id]}</span>
             </motion.button>
           ))}
         </div>
@@ -501,12 +648,19 @@ function Style({ c, set, t, avatarSeed, onReset, onImage }: Props & { avatarSeed
 export function SheetBody({ id, onRemoveDivider, ...p }: Props & { id: SheetId; avatarSeed: string | null; onReset: () => void; onImage: (f: File) => void; onRemoveDivider: () => void }) {
   if (id.startsWith("divider-")) return <DividerEditor id={id} onRemove={onRemoveDivider} {...p} />;
   if (id === "hero") return <Hero {...p} />;
-  if (id === "about") return <About {...p} />;
+  if (id === "about" || id === "features") return <Groups id={id} {...p} />;
   if (id === "stack") return <Stack {...p} />;
   if (id === "projects") return <Projects {...p} />;
   if (id === "stats") return <Stats {...p} />;
   if (id === "buttons") return <Buttons {...p} />;
   if (id === "overview" || id === "contrib" || id === "heatmap") return <CardText id={id} {...p} />;
+  if (id === "repostats") return <RepoStats {...p} />;
+  if (id === "install" || id === "build" || id === "usage") return <CodeCard id={id} {...p} />;
+  if (id === "shortcuts") return <Shortcuts {...p} />;
+  if (id === "architecture") return <Architecture {...p} />;
+  if (id === "languages") return <Languages {...p} />;
+  if (id === "contributing") return <Contributing {...p} />;
+  if (id === "license") return <License {...p} />;
   if (id === "streak") return <Streak {...p} />;
   if (id === "socials") return <Socials {...p} />;
   return <Style {...p} />;

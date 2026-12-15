@@ -76,20 +76,22 @@ export async function whoami(token: string) {
 }
 
 // Organization profiles keep their files in profile/ of the <org>/.github repository.
-export async function existingReadme(token: string, owner: string, name = owner, org = false) {
+export async function existingReadme(token: string, owner: string, name = owner, org = false, ownFile = "profile.json") {
   const dir = org ? "profile/" : "";
   const repo = await gh(token, `/repos/${owner}/${name}`);
   if (repo.status === 404) return false;
-  const own = await gh(token, `/repos/${owner}/${name}/contents/${dir}profile.json`);
+  const own = await gh(token, `/repos/${owner}/${name}/contents/${dir}${ownFile}`);
   if (own.status === 200) return false;
   const readme = await gh(token, `/repos/${owner}/${name}/contents/${dir}README.md`);
   return readme.status === 200;
 }
 
-export async function install(token: string, login: string, files: Record<string, string>, step: (n: number) => void, name = login, org = false) {
+export async function install(token: string, login: string, files: Record<string, string>, step: (n: number) => void, name = login, org = false, create = true) {
   step(0);
   const owner = encodeURIComponent(login);
   let repo = await gh(token, `/repos/${owner}/${name}`);
+  // A repository README goes into a project that already exists.
+  if (!create && repo.status !== 200) throw new InstallError("noRepo");
   if (repo.status === 404) {
     repo = await gh(token, org ? `/orgs/${owner}/repos` : "/user/repos", {
       method: "POST",

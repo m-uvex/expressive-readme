@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import core from "../render/core-icons.json";
-import { readme, render, streakOf, withDefaults, type Config, type Data, type Day, type Icons, type Repo } from "../render";
+import { fetchRepo, outputPath, readme, render, repoData, streakOf, withDefaults, type Config, type Data, type Day, type Icons, type Repo } from "../render";
 
 const NOISE = new Set(["Inno Setup", "Batchfile", "PowerShell", "VBScript", "Shell", "Makefile", "Dockerfile"]);
 const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
@@ -175,8 +175,41 @@ function hash(s: string) {
   return (h >>> 0).toString(16);
 }
 
+// A repository README keeps its setup in .readme/. Only the figures (stars, forks, release, build, languages) are refreshed here.
+async function repoMain() {
+  const config = withDefaults(JSON.parse(readFileSync(".readme/readme.json", "utf8")) as Config);
+  const icons: Icons = structuredClone(core) as Icons;
+  if (existsSync(".readme/icons.json")) {
+    const own: Icons = JSON.parse(readFileSync(".readme/icons.json", "utf8"));
+    Object.assign(icons.symbol, own.symbol);
+    Object.assign(icons.brand, own.brand);
+  }
+  const facts = await fetchRepo(`${config.login}/${config.repoName}`, token || undefined);
+  const data = repoData(facts);
+  const ava = await avatar(facts.avatarUrl);
+  const cacheFile = ".readme/data.json";
+  const cached = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, "utf8")) : null;
+  const key = hash(JSON.stringify({ data, avatar: ava ? hash(ava) : null, config }));
+  if (process.env.GITHUB_EVENT_NAME === "schedule" && cached?.key === key) {
+    console.log("no changes");
+    return;
+  }
+  writeFileSync(cacheFile, JSON.stringify({ key, ...data }, null, 1));
+  const files = render(config, data, icons, ava);
+  mkdirSync(".readme/assets", { recursive: true });
+  const out = Object.fromEntries(Object.entries(files).map(([path, content]) => [outputPath(config, path), content]));
+  for (const f of readdirSync(".readme/assets")) if (f.endsWith(".svg") && !out[`.readme/assets/${f}`]) unlinkSync(`.readme/assets/${f}`);
+  for (const [path, content] of Object.entries(out)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+  }
+  writeFileSync("README.md", readme(config, data, files));
+  console.log("done");
+}
+
 // Main
 async function main() {
+  if (existsSync(".readme/readme.json")) return repoMain();
   // Organization profiles live in profile/ inside the <org>/.github repository.
   if (!existsSync("profile.json") && existsSync("profile/profile.json")) process.chdir("profile");
   const config = withDefaults(JSON.parse(readFileSync("profile.json", "utf8")) as Config);

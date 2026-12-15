@@ -133,10 +133,10 @@ export function Switch({ label, value, onChange }: { label: string; value: boole
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Segmented<T extends string>({ value, options, onChange, className = "" }: { value: T; options: [T, string][]; onChange: (v: T) => void; className?: string }) {
   const id = useMemo(() => Math.random().toString(36).slice(2), []);
   return (
-    <div className="segmented" role="radiogroup">
+    <div className={`segmented ${className}`.trim()} role="radiogroup">
       {options.map(([v, label]) => (
         <button key={v} type="button" role="radio" aria-checked={v === value} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
           {v === value && <motion.span layoutId={`seg-${id}`} className="seg-bg" transition={spring} />}
@@ -316,6 +316,78 @@ function Row({ id, item, onChange, onRemove, t, prefer }: { id: string; item: It
       </span>
       <IconSelect value={item.icon} onChange={(icon) => onChange({ ...item, icon })} t={t} prefer={prefer} />
       <input className="row-input" value={item.label} onChange={(e) => onChange({ ...item, label: e.target.value })} />
+      <IconButton icon="close" title={t.remove} onClick={onRemove} />
+    </Reorder.Item>
+  );
+}
+
+// Rows of plain text fields: commands (one field) and pairs like keys and action (two fields).
+export interface ListField<T> {
+  get: (x: T) => string;
+  set: (x: T, v: string) => T;
+  placeholder?: string;
+  mono?: boolean;
+  narrow?: boolean;
+}
+
+export function FieldList<T>({
+  items, onChange, t, max = 8, fresh, fields,
+}: { items: T[]; onChange: (v: T[]) => void; t: Dict; max?: number; fresh: T; fields: ListField<T>[] }) {
+  const keys = useKeys(items.length);
+  const byKey = new Map(keys.current.map((k, i) => [k, items[i]]));
+  const reorder = (next: string[]) => {
+    keys.current = next;
+    onChange(next.map((k) => byKey.get(k)!));
+  };
+  return (
+    <div className="item-list">
+      <Reorder.Group axis="y" values={keys.current} onReorder={reorder} as="div" className="rows">
+        <AnimatePresence initial={false}>
+          {keys.current.map((k, i) => (
+            <FieldRow key={k} id={k} item={items[i]} fields={fields} t={t}
+              onChange={(v) => onChange(items.map((x, j) => (j === i ? v : x)))}
+              onRemove={() => { keys.current = keys.current.filter((x) => x !== k); onChange(items.filter((_, j) => j !== i)); }}
+            />
+          ))}
+        </AnimatePresence>
+      </Reorder.Group>
+      {items.length < max && (
+        <Button kind="tonal" icon="add" onClick={() => onChange([...items, fresh])}>
+          {t.add}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function FieldRow<T>({ id, item, fields, onChange, onRemove, t }: { id: string; item: T; fields: ListField<T>[]; onChange: (v: T) => void; onRemove: () => void; t: Dict }) {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item
+      value={id}
+      as="div"
+      className="row"
+      dragListener={false}
+      dragControls={controls}
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      transition={spring}
+      whileDrag={{ scale: 1.03, zIndex: 5 }}
+    >
+      <span className="grip" onPointerDown={(e) => controls.start(e)} title={t.move}>
+        <Glyph name="drag_indicator" size={20} />
+      </span>
+      {fields.map((f, n) => (
+        <input
+          key={n}
+          className={`row-input${f.mono ? " mono" : ""}${f.narrow ? " narrow" : ""}`}
+          value={f.get(item)}
+          placeholder={f.placeholder}
+          spellCheck={false}
+          onChange={(e) => onChange(f.set(item, e.target.value))}
+        />
+      ))}
       <IconButton icon="close" title={t.remove} onClick={onRemove} />
     </Reorder.Item>
   );

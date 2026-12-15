@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import core from "../render/core-icons.json";
-import { pickIcons, readme, render, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo } from "../render";
+import { fetchRepo, outputPath, pickIcons, readme, render, repoData, RepoError, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo, type RepoFacts } from "../render";
 
 // Icons
 export const store: Icons = structuredClone(core) as Icons;
@@ -75,6 +75,20 @@ export const DEMO: Data = {
   streak: { current: 4, longest: 23 },
   pins: demoRepos,
   all: demoRepos,
+};
+
+export const DEMO_REPO: Data = {
+  stars: 64,
+  contributions: 0,
+  repos: 0,
+  followers: 0,
+  languages: [["TypeScript", 71], ["CSS", 17], ["HTML", 8], ["JavaScript", 4]],
+  days: [],
+  series: [],
+  streak: { current: 0, longest: 0 },
+  pins: [],
+  all: [],
+  repo: { forks: 8, issues: 3, license: "MIT", release: { tag: "v1.4.0", date: "2026-11-02T09:00:00Z" }, ci: { state: "passing" }, topics: ["pixel-art", "editor", "design"] },
 };
 
 // GitHub
@@ -189,6 +203,59 @@ export function loadProfile(login: string, force = false): Promise<Loaded> {
     cache.set(key, p);
   }
   return cache.get(key)!;
+}
+
+// Repository mode: the same cache and rate limit handling as profiles, under its own keys.
+type LoadedRepo = { data: Data; avatar: string | null; facts: RepoFacts; stale?: boolean };
+const repoCache = new Map<string, Promise<LoadedRepo>>();
+
+function savedRepo(key: string): { t: number; v: LoadedRepo } | null {
+  try {
+    const raw = localStorage.getItem(`ep:repo:${key}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveRepo(key: string, v: LoadedRepo) {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k?.startsWith("ep:repo:") && k !== `ep:repo:${key}`) localStorage.removeItem(k);
+    }
+    localStorage.setItem(`ep:repo:${key}`, JSON.stringify({ t: Date.now(), v }));
+  } catch {}
+}
+
+const REPO_ERRORS = { badInput: "badRepo", notFound: "notFoundRepo", limit: "limit", failed: "failedRepo" } as const;
+
+export function loadRepo(input: string, force = false): Promise<LoadedRepo> {
+  const key = input.trim().toLowerCase();
+  const hit = savedRepo(key);
+  if (!force && hit && Date.now() - hit.t < FRESH) return Promise.resolve(hit.v);
+  if (!repoCache.has(key) || force) {
+    const p = fetchRepo(input).then(
+      async (facts) => {
+        const v: LoadedRepo = { data: repoData(facts), avatar: facts.avatarUrl ? await toDataUrl(facts.avatarUrl) : null, facts };
+        saveRepo(key, v);
+        saveRepo(`${facts.owner}/${facts.name}`.toLowerCase(), v);
+        return v;
+      },
+      (e) => {
+        repoCache.delete(key);
+        if (e instanceof RepoError) {
+          if (e.code === "limit" && hit) return { ...hit.v, stale: true };
+          const err = new LoadError(REPO_ERRORS[e.code]);
+          err.reset = e.reset;
+          throw err;
+        }
+        throw e;
+      },
+    );
+    repoCache.set(key, p);
+  }
+  return repoCache.get(key)!;
 }
 
 async function fetchProfile(login: string): Promise<Loaded> {
@@ -355,8 +422,64 @@ jobs:
           fi
 `;
 
+// A repository README refreshes its figures the same way. Everything it generates sits in .readme/, apart from README.md.
+const WORKFLOW_REPO = `name: Update README
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - .readme/readme.json
+      - .readme/icons.json
+      - .github/workflows/update-readme.yml
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Render
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: node .readme/render.mjs
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A README.md .readme
+          if ! git diff --cached --quiet; then
+            git commit -m "Update README stats"
+            git push
+          else
+            echo "No changes to commit."
+          fi
+`;
+
 // Organization profiles: <org>/.github, with the generated files under profile/.
+export function repoFiles(c: Config, d: Data, avatar: string | null) {
+  const svgs = render(c, d, store, avatar);
+  const files: Record<string, string> = {};
+  for (const [path, svg] of Object.entries(svgs)) files[outputPath(c, path)] = svg;
+  files["README.md"] = readme(c, d, svgs);
+  files[".readme/readme.json"] = JSON.stringify(c, null, 2) + "\n";
+  files[".readme/icons.json"] = JSON.stringify(pickIcons(store, usedIcons(c, d)));
+  if (!rendererText) throw new Error("Renderer not loaded");
+  files[".readme/render.mjs"] = rendererText;
+  files[".github/workflows/update-readme.yml"] = WORKFLOW_REPO;
+  return files;
+}
+
 export function profileFiles(c: Config, d: Data, avatar: string | null) {
+  if (c.mode === "repo") return repoFiles(c, d, avatar);
   const org = c.kind === "org";
   const at = (path: string) => (org ? `profile/${path}` : path);
   const svgs = render(c, d, store, avatar);
@@ -381,7 +504,7 @@ export async function buildZip(c: Config, d: Data, avatar: string | null) {
   const url = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${c.login}-github-profile.zip`;
+  a.download = c.mode === "repo" ? `${c.login}-${c.repoName}-readme.zip` : `${c.login}-github-profile.zip`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
