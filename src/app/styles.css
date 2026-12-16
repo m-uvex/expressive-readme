@@ -682,57 +682,6 @@ a {
   width: 32px;
 }
 
-.row-input {
-  flex: 1;
-  min-width: 0;
-  padding: 10px 12px;
-  background: var(--surface-container-high);
-}
-
-.icon-select {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
-  transition: border-radius .35s var(--ease);
-}
-
-.icon-select:hover {
-  border-radius: 22px;
-}
-
-.auto-mark {
-  font-weight: 700;
-  font-size: 14px;
-}
-
-.group-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 24px;
-  background: var(--surface-container);
-}
-
-.group-card .row {
-  background: var(--surface-container-high);
-}
-
-.group-card .row-input {
-  background: var(--surface-container-highest);
-}
-
-.group-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 /* Repos */
 .repo-list {
   display: flex;
@@ -1581,4 +1530,366 @@ textarea {
   .mode-switch button {
     flex: 1;
   }
+}
+
+/* Reorderable cards: a list row inside a group card */
+.row.bare {
+  padding: 0;
+  background: none;
+}
+
+.row.bare .grip {
+  cursor: grab;
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.shot-thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.tree-field textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+/* Commands folded under a repository card, as in the README */
+.code-block {
+  width: 100%;
+  margin-top: 6px;
+  text-align: center;
+}
+
+.code-block summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+  padding: 4px;
+}
+
+.code-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 6px 6px 18px;
+  border-radius: 16px;
+  background: var(--surface-container);
+  text-align: left;
+}
+
+.code-body pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 11px 0;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  user-select: text;
+}
+
+/* Text icon maker */
+.text-maker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.text-maker-preview {
+  display: grid;
+  place-items: center;
+  min-height: 96px;
+  flex: none;
+  border-radius: 20px;
+  background: var(--surface-container);
+  color: var(--primary);
+}
+
+.text-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.opt-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+}
+
+.range {
+  width: 100%;
+  accent-color: var(--primary);
+}
+
+/*
+ * Sidebar layout. Every group of controls is a titled panel; inside a panel everything
+ * shares one height (44px), one corner (14px) and one fill, so each editor reads the same.
+ */
+.sheet-body {
+  --ctl: 44px;
+  --ctl-r: 14px;
+  gap: 10px;
+  padding: 8px 14px 20px;
+}
+
+.sheet-body > * {
+  flex: none;
+}
+
+.sheet-body .sheet-section,
+.sheet-body > .group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 24px;
+  background: var(--surface-container);
+}
+
+.sheet-body .sheet-section h3 {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--primary);
+}
+
+.sheet-body .note {
+  padding: 0 2px;
+}
+
+.sheet-body .field-label {
+  padding-left: 2px;
+}
+
+/* Inputs */
+.sheet-body .field input,
+.sheet-body .field textarea,
+.sheet-body .row-input {
+  min-height: var(--ctl);
+  border-radius: var(--ctl-r);
+  background: var(--surface-container-highest);
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+/* Lists: flat rows inside the panel; items with more than one row are split by a line */
+.sheet-body .row {
+  padding: 0;
+  background: none;
+  border-radius: var(--ctl-r);
+}
+
+.sheet-body .row .grip,
+.sheet-body .repo-head .grip {
+  width: 24px;
+  flex: none;
+}
+
+.sheet-body .item-list,
+.sheet-body .rows {
+  gap: 6px;
+}
+
+.sheet-body .sheet-section .group-card {
+  padding: 0;
+  gap: 8px;
+  border-radius: 0;
+  background: none;
+}
+
+.sheet-body .sheet-section .group-card + .group-card {
+  border-top: 1px solid var(--outline-variant);
+  padding-top: 8px;
+}
+
+.sheet-body .group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sheet-body .group-head .field {
+  flex: 1;
+}
+
+.sheet-body .icon-select,
+.sheet-body .shot-thumb {
+  width: var(--ctl);
+  height: var(--ctl);
+  border-radius: var(--ctl-r);
+}
+
+.sheet-body .icon-btn {
+  width: 36px;
+  height: var(--ctl);
+  border-radius: var(--ctl-r);
+}
+
+.sheet-body .repo,
+.sheet-body .repo.open {
+  border-radius: var(--ctl-r);
+  background: var(--surface-container-high);
+}
+
+/* A label on the left, its control on the right */
+.sheet-body .inline {
+  gap: 8px;
+}
+
+.sheet-body .inline > .field-label:first-child {
+  margin-right: auto;
+}
+
+/* Choices: two equal columns, a lone last one takes the row */
+.sheet-body .chips-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.sheet-body .filter-chip,
+.sheet-body .filter-chip.on {
+  justify-content: center;
+  min-width: 0;
+  height: var(--ctl);
+  padding: 0 10px;
+  border-radius: var(--ctl-r);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sheet-body .filter-chip {
+  box-shadow: none;
+  background: var(--surface-container-highest);
+}
+
+.sheet-body .filter-chip.on {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.sheet-body .filter-chip:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.sheet-body .segmented {
+  padding: 3px;
+  gap: 3px;
+  border-radius: var(--ctl-r);
+  background: var(--surface-container-highest);
+}
+
+.sheet-body .segmented button {
+  height: 38px;
+  border-radius: 11px;
+}
+
+.sheet-body .seg-bg {
+  border-radius: 11px;
+  background: var(--primary);
+}
+
+.sheet-body .segmented button.on {
+  color: var(--on-primary);
+}
+
+.sheet-body .shapes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.sheet-body .shape-opt {
+  width: 100%;
+  height: var(--ctl);
+  border-radius: var(--ctl-r);
+  background: var(--surface-container-highest);
+}
+
+.sheet-body .shape-opt.on {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.sheet-body .shape-opt.auto {
+  grid-column: 1 / -1;
+}
+
+.sheet-body .switch-row {
+  min-height: var(--ctl);
+  padding: 0 2px;
+  font-size: 14px;
+}
+
+/* Buttons: full width, one shape; removing is the only plain one */
+.sheet-body .btn,
+.sheet-body .item-list > .btn,
+.sheet-body .from-avatar {
+  align-self: stretch;
+  justify-content: center;
+  height: var(--ctl);
+  padding: 0 14px;
+  border-radius: var(--ctl-r);
+  font-size: 14px;
+}
+
+.sheet-body .btn.tonal,
+.sheet-body .btn.outlined,
+.sheet-body .from-avatar {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  box-shadow: none;
+}
+
+.sheet-body .inline .btn {
+  flex: none;
+  align-self: center;
+}
+
+.sheet-body .preset {
+  background: var(--surface-container-high);
+}
+
+.sheet-body .preset.on {
+  background: var(--secondary-container);
+}
+
+.sheet-body .icon-select {
+  background: var(--surface-container-highest);
+  color: var(--primary);
+}
+
+.sheet-body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+}
+
+/* A hovered shape turns a little inside its button */
+.shape-opt svg {
+  transition: rotate .3s var(--ease);
+}
+
+.shape-opt:hover svg {
+  rotate: 8deg;
 }

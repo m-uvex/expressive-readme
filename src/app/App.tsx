@@ -3,8 +3,8 @@ import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react"
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { projectList } from "../render/blocks";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
-import { applyRepo, defaults, palette, render, repoDefaults, REPO_URL, slug, usedIcons, withDefaults, type BlockId, type Config, type Data, type Lang, type Mode, type ShapeName } from "../render";
-import { buildZip, DEMO, DEMO_REPO, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, loadRepo, PROFILE_REPO, profileFiles, store } from "./data";
+import { applyProfileParts, applyRepo, commands, defaults, readProfileReadme, palette, render, repoDefaults, REPO_URL, slug, usedIcons, withDefaults, type BlockId, type Config, type Data, type Lang, type Mode, type ShapeName } from "../render";
+import { buildZip, DEMO, DEMO_REPO, existingProfile, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, loadRepo, PROFILE_REPO, profileFiles, store } from "./data";
 import { existingReadme, install, InstallError, requestCode, submitToken, waitForToken, whoami, type DeviceCode } from "./install";
 import { SheetBody, type SheetId } from "./editors";
 import { DICTS, type Dict } from "./i18n";
@@ -69,7 +69,8 @@ function retranslate<T>(value: T, from: unknown, to: unknown): T {
 
 // Share
 function encode(c: Config) {
-  const bin = deflateSync(strToU8(JSON.stringify(c)), { level: 9 });
+  // Uploaded pictures are far too large for a link, so the link leaves them out.
+  const bin = deflateSync(strToU8(JSON.stringify({ ...c, hero: { ...c.hero, avatarImage: undefined }, screenshots: { ...c.screenshots, items: [] } })), { level: 9 });
   let s = "";
   for (const b of bin) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -213,7 +214,7 @@ export default function App() {
   }, [p, dark]);
 
   const load = useCallback(
-    async (login: string) => {
+    async (login: string, fill = false) => {
       const name = login.trim().replace(/^@/, "").replace(/^https?:\/\/github\.com\//, "").split("/")[0];
       if (!name) return;
       setLoading(true);
@@ -225,6 +226,20 @@ export default function App() {
         setAvatar(r.avatar);
         setInput(name);
         setConfig((c) => ({ ...c, login: name, kind: r.kind }));
+        // A typed address also opens the README that is already there.
+        if (fill) {
+          const found = await existingProfile(name, r.kind === "org");
+          if (found.saved) {
+            setConfig(migrate({ ...found.saved, login: name, kind: r.kind, mode: "profile" }, lang));
+            setToast(t.openedExisting);
+          } else if (found.readme) {
+            const parts = readProfileReadme(found.readme);
+            if (Object.keys(parts).length) {
+              setConfig((c) => applyProfileParts(c, parts));
+              setToast(t.filledExisting);
+            }
+          }
+        }
       } catch (e) {
         if (e instanceof LoadError && e.message === "limit" && e.reset) {
           setToast(t.limitAt.replace("{time}", e.reset.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })));
@@ -233,7 +248,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [t],
+    [t, lang],
   );
 
   // Repository mode. Typing owner/name fills the cards from the repository; a page reload only refreshes figures.
@@ -250,7 +265,7 @@ export default function App() {
         setInput(`${r.facts.owner}/${r.facts.name}`);
         if (fill) {
           setConfig((c) => applyRepo(c, r.facts, lang));
-          setToast(t.repoFilled);
+          setToast(r.facts.saved ? t.openedExisting : t.repoFilled);
         } else setConfig((c) => ({ ...c, login: r.facts.owner, repoName: r.facts.name }));
       } catch (e) {
         if (e instanceof LoadError && e.message === "limit" && e.reset) {
@@ -287,7 +302,7 @@ export default function App() {
     }
   };
 
-  const submit = () => (mode === "repo" ? loadRepository(input, true) : load(input));
+  const submit = () => (mode === "repo" ? loadRepository(input, true) : load(input, true));
 
   useEffect(() => {
     if (!isDemo && !from) mode === "repo" ? loadRepository(`${config.login}/${config.repoName}`, false) : load(config.login);
@@ -391,7 +406,7 @@ export default function App() {
     const id = Math.random().toString(36).slice(2, 8);
     setConfig((c) => ({
       ...c,
-      dividers: [...c.dividers, { id, shape: "line", align: "center", text: "", icon: "" }],
+      dividers: [...c.dividers, { id, shape: "wave", align: "center", text: "", icon: "" }],
       order: [...c.order, `divider-${id}`],
     }));
     setSheet(`divider-${id}`);
@@ -513,8 +528,8 @@ export default function App() {
               onReorder={(next: BlockId[]) => setConfig((c) => ({ ...c, order: [...next, ...c.order.filter((b) => c.hidden.includes(b))] }))}
             >
               {visible.map((id) => (
-                <Block key={id} id={id} t={t} active={sheet === id} onEdit={id === "wave" ? undefined : () => setSheet(id as SheetId)} onHide={() => hide(id)}>
-                  <BlockView id={id} config={deferred} data={data} src={src} size={(n) => width(n) * Math.min(1, k)} fill={(n) => width(n) * k} ratio={ratio} />
+                <Block key={id} id={id} t={t} active={sheet === id} onEdit={() => setSheet(id as SheetId)} onHide={() => hide(id)}>
+                  <BlockView t={t} id={id} config={deferred} data={data} src={src} size={(n) => width(n) * Math.min(1, k)} fill={(n) => width(n) * k} ratio={ratio} />
                 </Block>
               ))}
             </Reorder.Group>
@@ -637,7 +652,7 @@ function Block({ id, t, children, active, onEdit, onHide }: { id: BlockId; t: Di
   );
 }
 
-function BlockView({ id, config, data, src, size, fill, ratio }: { id: BlockId; config: Config; data: Data; src: (n: string) => string; size: (n: string) => number; fill: (n: string) => number; ratio: (n: string) => number }) {
+function BlockView({ id, config, data, src, size, fill, ratio, t }: { t: Dict; id: BlockId; config: Config; data: Data; src: (n: string) => string; size: (n: string) => number; fill: (n: string) => number; ratio: (n: string) => number }) {
   if (id === "projects") {
     const repos = projectList(config, data);
     return (
@@ -648,9 +663,37 @@ function BlockView({ id, config, data, src, size, fill, ratio }: { id: BlockId; 
       </div>
     );
   }
+  // The commands are also folded under the card so they can be copied; the preview shows the same.
+  if (config.mode === "repo" && (id === "install" || id === "build" || id === "usage")) {
+    const code = commands(config[id].lines);
+    return (
+      <>
+        <img draggable={false} className="full" src={src(id)} alt={id} style={{ aspectRatio: 1 / (ratio(id) || 1) }} />
+        {code && <CodeBlock code={code} t={t} />}
+      </>
+    );
+  }
   if (id === "socials") return <LinkRow prefix="social" count={config.socials.items.length} src={src} size={size} fill={fill} ratio={ratio} />;
   if (id === "buttons") return <LinkRow prefix="button" count={config.buttons.items.length} src={src} size={size} fill={fill} ratio={ratio} />;
   return <img draggable={false} className="full" src={src(id)} alt={id} style={{ aspectRatio: 1 / (ratio(id) || 1) }} />;
+}
+
+// Folded away under the card, as in the README: open it to copy.
+function CodeBlock({ code, t }: { code: string; t: Dict }) {
+  const [done, setDone] = useState(false);
+  return (
+    <details className="code-block" onClick={(e) => e.stopPropagation()}>
+      <summary>{t.copyCode}</summary>
+      <div className="code-body">
+        <pre>{code}</pre>
+        <IconButton
+          icon={done ? "check" : "content_copy"}
+          title={done ? t.codeCopied : t.copyCode}
+          onClick={() => navigator.clipboard?.writeText(code).then(() => { setDone(true); setTimeout(() => setDone(false), 1600); })}
+        />
+      </div>
+    </details>
+  );
 }
 
 function LinkRow({ prefix, count, src, size, fill, ratio }: { prefix: string; count: number; src: (n: string) => string; size: (n: string) => number; fill: (n: string) => number; ratio: (n: string) => number }) {
@@ -730,6 +773,7 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dic
       const owner = org || repo ? config.login : who;
       setLogin(owner);
       if (!org && !repo && who !== config.login) onLogin(who);
+
       if (await existingReadme(token.current, owner, target(owner), org, repo ? ".readme/readme.json" : "profile.json")) setPhase("confirm");
       else await upload(owner);
     } catch (e) {

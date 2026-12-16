@@ -1,6 +1,6 @@
 import { animate, AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { radii, radiiPath, SHAPE_NAMES, TEXT_ICON, textIconSize } from "../render/kit";
+import { parseTextIcon, radii, radiiPath, SHAPE_NAMES, TEXT_ICON, textIconMarkup, textIconName, type TextIconStyle } from "../render/kit";
 import type { Item, ShapeName } from "../render";
 import { hasIcon, loadAllIcons, store } from "./data";
 import type { Dict } from "./i18n";
@@ -11,12 +11,7 @@ export const bouncy = { type: "spring", stiffness: 380, damping: 18 } as const;
 // Glyph
 export function Glyph({ name, size = 24, className }: { name: string; size?: number; className?: string }) {
   if (name.startsWith(TEXT_ICON)) {
-    const label = name.slice(TEXT_ICON.length).trim();
-    return (
-      <svg className={className} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-        {label && <text x="12" y="12" textAnchor="middle" dominantBaseline="central" fontSize={textIconSize(label, 24)} fontWeight={700} fill="currentColor">{label}</text>}
-      </svg>
-    );
+    return <svg className={className} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: textIconMarkup(name, 0, 0, 24, "currentColor") }} />;
   }
   if (name.startsWith("brand:")) {
     const b = store.brand[name.slice(6)];
@@ -106,13 +101,13 @@ export function IconButton({ icon, onClick, title, active }: { icon: string; onC
 
 // Fields
 export function Field({
-  label, value, onChange, placeholder, multiline, maxLength,
-}: { label?: string; value: string; onChange: (v: string) => void; placeholder?: string; multiline?: boolean; maxLength?: number }) {
+  label, value, onChange, placeholder, multiline, maxLength, rows = 2,
+}: { label?: string; value: string; onChange: (v: string) => void; placeholder?: string; multiline?: boolean; maxLength?: number; rows?: number }) {
   return (
     <label className="field">
       {label && <span className="field-label">{label}</span>}
       {multiline ? (
-        <textarea value={value} placeholder={placeholder} rows={2} maxLength={maxLength} onChange={(e) => onChange(e.target.value)} />
+        <textarea value={value} placeholder={placeholder} rows={rows} maxLength={maxLength} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <input value={value} placeholder={placeholder} maxLength={maxLength} onChange={(e) => onChange(e.target.value)} />
       )}
@@ -163,7 +158,6 @@ export function ShapePicker({ value, onChange, allowAuto, autoLabel }: { value?:
           className={`shape-opt${value === s ? " on" : ""}`}
           onClick={() => onChange(s)}
           whileTap={{ scale: 0.85 }}
-          whileHover={{ rotate: 30 }}
           transition={bouncy}
         >
           <Morph shape={s} size={28} />
@@ -182,7 +176,7 @@ export function IconSelect({ value, onChange, t, prefer, empty = "A" }: { value?
         {value ? <Glyph name={value} size={22} /> : <span className="auto-mark">{empty}</span>}
       </motion.button>
       <AnimatePresence>
-        {open && <IconPicker t={t} prefer={value?.startsWith("brand:") ? "brands" : prefer ?? "symbols"} onClose={() => setOpen(false)} onPick={(v) => { onChange(v); setOpen(false); }} />}
+        {open && <IconPicker t={t} value={value} prefer={value?.startsWith("brand:") ? "brands" : prefer ?? "symbols"} onClose={() => setOpen(false)} onPick={(v) => { onChange(v); setOpen(false); }} />}
       </AnimatePresence>
     </>
   );
@@ -190,22 +184,42 @@ export function IconSelect({ value, onChange, t, prefer, empty = "A" }: { value?
 
 type PickerTab = "symbols" | "brands" | "text";
 
-function TextIconMaker({ onPick, t }: { onPick: (v: string) => void; t: Dict }) {
-  const [text, setText] = useState("");
+function TextIconMaker({ onPick, t, value }: { onPick: (v: string) => void; t: Dict; value?: string }) {
+  const start = value?.startsWith(TEXT_ICON) ? parseTextIcon(value) : null;
+  const [text, setText] = useState(start?.label ?? "");
+  const [st, setSt] = useState<TextIconStyle>(start ? { font: start.font, weight: start.weight, bg: start.bg, shape: start.shape, scale: start.scale } : { font: "sans", weight: 700, bg: "none", shape: "cookie", scale: 100 });
   const label = text.trim();
+  const name = textIconName(label, st);
+  const up = (v: Partial<TextIconStyle>) => setSt((o) => ({ ...o, ...v }));
   return (
     <div className="text-maker">
-      <div className="text-maker-preview">{label ? <Glyph name={TEXT_ICON + label} size={64} /> : <span className="note">{t.textIconHint}</span>}</div>
+      <div className="text-maker-preview">{label ? <Glyph name={name} size={64} /> : <span className="note">{t.textIconHint}</span>}</div>
       <div className="inline">
-        <input className="row-input" autoFocus value={text} maxLength={8} placeholder={t.textIconPlaceholder} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && label && onPick(TEXT_ICON + label)} />
-        <Button disabled={!label} onClick={() => onPick(TEXT_ICON + label)}>{t.textIconUse}</Button>
+        <input className="row-input" autoFocus value={text} maxLength={8} placeholder={t.textIconPlaceholder} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && label && onPick(name)} />
+        <Button disabled={!label} onClick={() => onPick(name)}>{t.textIconUse}</Button>
+      </div>
+      <div className="text-options">
+        <span className="opt-label">{t.textFont}</span>
+        <Segmented value={st.font} onChange={(font) => up({ font })} options={[["sans", t.fontSans], ["mono", t.fontMono], ["serif", t.fontSerif]]} />
+        <span className="opt-label">{t.textWeight}</span>
+        <Segmented value={String(st.weight)} onChange={(w) => up({ weight: Number(w) as TextIconStyle["weight"] })} options={[["400", t.weightRegular], ["700", t.weightBold], ["800", t.weightBlack]]} />
+        <span className="opt-label">{t.textBg}</span>
+        <Segmented value={st.bg} onChange={(bg) => up({ bg })} options={[["none", t.bgNone], ["tint", t.bgTint], ["solid", t.bgSolid]]} />
+        {st.bg !== "none" && (
+          <>
+            <span className="opt-label">{t.textShape}</span>
+            <ShapePicker value={st.shape} onChange={(shape) => shape && up({ shape })} />
+          </>
+        )}
+        <span className="opt-label">{t.textSize}: {st.scale}%</span>
+        <input className="range" type="range" min={60} max={140} step={5} value={st.scale} onChange={(e) => up({ scale: Number(e.target.value) })} />
       </div>
     </div>
   );
 }
 
-function IconPicker({ onPick, onClose, t, prefer }: { onPick: (v: string) => void; onClose: () => void; t: Dict; prefer: "symbols" | "brands" }) {
-  const [tab, setTab] = useState<PickerTab>(prefer);
+function IconPicker({ onPick, onClose, t, prefer, value }: { onPick: (v: string) => void; onClose: () => void; t: Dict; prefer: "symbols" | "brands"; value?: string }) {
+  const [tab, setTab] = useState<PickerTab>(value?.startsWith(TEXT_ICON) ? "text" : prefer);
   const [q, setQ] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -242,7 +256,7 @@ function IconPicker({ onPick, onClose, t, prefer }: { onPick: (v: string) => voi
           <IconButton icon="close" title={t.close} onClick={onClose} />
         </div>
         <Segmented value={tab} onChange={setTab} options={[["symbols", t.symbols], ["brands", t.brands], ["text", t.textIcon]]} />
-        {tab === "text" ? <TextIconMaker onPick={onPick} t={t} /> : <div className="picker-grid">
+        {tab === "text" ? <TextIconMaker onPick={onPick} t={t} value={value} /> : <div className="picker-grid">
           {!ready && list.length < 20 && <div className="picker-empty"><Morph shape="cookie12" size={32} spin /> {t.loadingIcons}</div>}
           {ready && !list.length && <div className="picker-empty">{t.noIcons}</div>}
           {list.map(([name, title]) => (
@@ -259,7 +273,7 @@ function IconPicker({ onPick, onClose, t, prefer }: { onPick: (v: string) => voi
 // Lists
 let keySeq = 0;
 
-function useKeys(n: number) {
+export function useKeys(n: number) {
   const ref = useRef<string[]>([]);
   while (ref.current.length < n) ref.current.push(`k${keySeq++}`);
   ref.current.length = n;

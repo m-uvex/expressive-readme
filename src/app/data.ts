@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import core from "../render/core-icons.json";
-import { fetchRepo, outputPath, pickIcons, readme, render, repoData, RepoError, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo, type RepoFacts } from "../render";
+import { fetchRepo, outputPath, pickIcons, readme, render, repoData, RepoError, savedConfig, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo, type RepoFacts } from "../render";
 
 // Icons
 export const store: Icons = structuredClone(core) as Icons;
@@ -88,7 +88,7 @@ export const DEMO_REPO: Data = {
   streak: { current: 0, longest: 0 },
   pins: [],
   all: [],
-  repo: { forks: 8, issues: 3, license: "MIT", release: { tag: "v1.4.0", date: "2026-11-02T09:00:00Z" }, ci: { state: "passing" }, topics: ["pixel-art", "editor", "design"] },
+  repo: { forks: 8, issues: 3, license: "MIT", release: { tag: "v1.4.0", date: "2026-11-02T09:00:00Z" }, ci: { state: "passing" }, topics: ["pixel-art", "editor", "design"], watchers: 12, size: 2350, language: "TypeScript", updated: "2026-11-20T10:00:00Z" },
 };
 
 // GitHub
@@ -256,6 +256,22 @@ export function loadRepo(input: string, force = false): Promise<LoadedRepo> {
     repoCache.set(key, p);
   }
   return repoCache.get(key)!;
+}
+
+// The README a profile already has. Read from raw.githubusercontent.com, so it does not count against the API limit.
+export async function existingProfile(login: string, org: boolean): Promise<{ saved: Config | null; readme: string }> {
+  const repo = org ? ".github" : encodeURIComponent(login);
+  const base = `https://raw.githubusercontent.com/${encodeURIComponent(login)}/${repo}/HEAD/${org ? "profile/" : ""}`;
+  const text = async (file: string) => {
+    try {
+      const r = await fetch(base + file);
+      return r.ok ? await r.text() : null;
+    } catch {
+      return null;
+    }
+  };
+  const saved = savedConfig(await text("profile.json"));
+  return { saved, readme: saved ? "" : ((await text("README.md")) ?? "") };
 }
 
 async function fetchProfile(login: string): Promise<Loaded> {

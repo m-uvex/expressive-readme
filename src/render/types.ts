@@ -1,10 +1,13 @@
 export type Mode = "profile" | "repo";
-export type RepoBlockId = "repostats" | "features" | "install" | "build" | "usage" | "shortcuts" | "architecture" | "languages" | "contributing" | "license";
-export type BlockId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "wave" | "buttons" | "overview" | "contrib" | "heatmap" | RepoBlockId | `divider-${string}`;
+export type RepoBlockId = "repostats" | "features" | "screenshots" | "install" | "build" | "usage" | "shortcuts" | "architecture" | "languages" | "contributing" | "license";
+export type BlockId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "heatmap" | RepoBlockId | `divider-${string}`;
 export type DividerShape = "line" | "dashed" | "dotted" | "wave" | "zigzag";
 export type Align = "left" | "center" | "right";
 export type ShapeName = "cookie" | "cookie12" | "clover" | "sunny" | "flower" | "pill" | "soft" | "gem";
-export type AvatarMotion = "halo" | "spin" | "none"; // spinning shape behind, spinning avatar, still
+export type AvatarMotion = "halo" | "spin" | "both" | "same" | "none"; // shape behind, mask (picture stays upright), both opposite, both the same way, still
+export type AvatarSource = "github" | "icon" | "upload";
+export type TileKind = "stars" | "contributions" | "repos" | "followers" | "streak" | "longest" | "forks" | "issues" | "release" | "watchers" | "license" | "language" | "size" | "updated" | "custom";
+export type CellShape = "square" | "round" | "dot";
 export type SchemeName = "tonalSpot" | "vibrant" | "expressive" | "fidelity" | "monochrome";
 export type Lang = "en" | "ru";
 
@@ -16,6 +19,27 @@ export interface Item {
 export interface Group {
   title: string;
   items: Item[];
+}
+
+// One figure in a stat card: a kind that supplies the number, or custom text.
+export interface Tile {
+  kind: TileKind;
+  label: string;
+  value?: string; // custom tiles only
+  icon?: string; // overrides the default icon of the kind
+}
+
+// A card with an icon, a heading and a paragraph.
+// A screenshot. The picture is kept inside the setup as a data URL,
+// because a README image cannot load other files.
+export interface Shot {
+  image: string;
+  caption: string;
+}
+export interface InfoCard {
+  icon: string;
+  title: string;
+  text: string;
 }
 
 export interface LinkButton extends Item {
@@ -52,8 +76,12 @@ export interface Config {
     name: string;
     subtitle: string;
     typing: boolean;
-    avatarShape: ShapeName;
+    avatarShape: ShapeName; // the mask the picture is cut with
+    haloShape?: ShapeName; // the shape behind it; follows the mask when absent
     avatarMotion?: AvatarMotion;
+    avatarSource?: AvatarSource; // GitHub picture, an icon, or an uploaded image
+    avatarIcon?: string;
+    avatarImage?: string; // uploaded picture as a data URL
     chips: Item[];
   };
   about: { title: string; groups: Group[]; items?: Item[] }; // items: legacy, moved into groups by withDefaults
@@ -68,16 +96,14 @@ export interface Config {
   };
   stats: {
     title: string;
-    stars: string;
-    contributions: string;
-    repos: string;
-    followers: string;
+    tiles: Tile[];
     calendar: string;
     weekdays: string;
     languages: string;
+    showCalendar: boolean;
     showLanguages: boolean;
   };
-  streak: { title: string; current: string; longest: string; days: string };
+  streak: { title: string; tiles: Tile[]; days: string };
   socials: {
     items: Social[];
     variant: "icon" | "chip";
@@ -86,19 +112,20 @@ export interface Config {
     card?: boolean;
   };
   buttons: { items: LinkButton[]; card?: boolean };
-  overview: { title: string; caption: string };
-  contrib: { title: string; caption: string };
-  heatmap: { title: string; caption: string };
+  overview: { title: string; caption: string; tiles: Tile[]; showStrip: boolean; days: number };
+  contrib: { title: string; caption: string; months: number; values: boolean };
+  heatmap: { title: string; caption: string; weeks: number; cell: CellShape; legend: boolean };
   dividers: Divider[]; // each one is a block named divider-<id>
-  repostats: { title: string; stars: string; forks: string; issues: string; release: string; noRelease: string; passing: string; failing: string; running: string };
+  repostats: { title: string; tiles: Tile[]; noRelease: string; passing: string; failing: string; running: string; showBuild: boolean; showDate: boolean; showTopics: boolean };
   features: { title: string; groups: Group[] };
   install: CodeCard;
   build: CodeCard;
   usage: CodeCard;
   shortcuts: { title: string; items: Shortcut[] };
-  architecture: { title: string; items: Entry[] };
+  screenshots: { title: string; caption: string; layout: "carousel" | "grid"; items: Shot[] };
+  architecture: { title: string; tree: string; items?: Entry[] }; // items: legacy, moved into the tree by withDefaults
   languages: { title: string };
-  contributing: { title: string; contributeTitle: string; text: string; translateTitle: string; translate: string };
+  contributing: { title: string; cards: InfoCard[]; contributeTitle?: string; text?: string; translateTitle?: string; translate?: string }; // the last four: legacy
   license: { title: string; name: string; text: string };
 }
 
@@ -154,6 +181,10 @@ export interface Day {
 export interface RepoInfo {
   forks: number;
   issues: number;
+  watchers?: number;
+  size?: number; // KB
+  updated?: string; // ISO date of the last push
+  language?: string;
   license: string;
   release: { tag: string; date: string } | null;
   ci: { state: "passing" | "failing" | "running" } | null;

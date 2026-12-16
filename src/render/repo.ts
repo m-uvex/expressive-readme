@@ -1,4 +1,5 @@
-import { LANG_ICONS } from "./blocks";
+import { LANG_ICONS, pickIcon } from "./blocks";
+import { withDefaults } from "./index";
 import type { Config, Data, Entry, Group, Item, Lang, Shortcut } from "./types";
 
 // Repository facts from the GitHub REST API. Works without a token (60 requests per hour per address);
@@ -32,6 +33,11 @@ export interface RepoFacts {
   release: { tag: string; date: string } | null;
   ci: "passing" | "failing" | "running" | null;
   files: string[];
+  dirs: string[];
+  watchers: number;
+  size: number;
+  pushed: string;
+  saved: Config | null; // .readme/readme.json, when the repository already uses an Expressive Readme
   readme: string;
   manifests: { package?: Record<string, any>; cargo?: string; pyproject?: string; setupPy?: string; requirements?: string; gomod?: string };
 }
@@ -112,14 +118,16 @@ export async function fetchRepo(input: string, token?: string): Promise<RepoFact
   const [languages, release, contents, runs] = await Promise.all([
     optional(api<Record<string, number>>(`repos/${full}/languages`, token)),
     optional(api<any>(`repos/${full}/releases/latest`, token)),
-    optional(api<{ name: string }[]>(`repos/${full}/contents`, token)),
+    optional(api<{ name: string; type?: string }[]>(`repos/${full}/contents`, token)),
     optional(api<any>(`repos/${full}/actions/runs?per_page=1&branch=${encodeURIComponent(branch)}`, token)),
   ]);
 
   const files = (contents ?? []).map((e) => e.name);
+  const dirs = (contents ?? []).filter((e) => e.type === "dir").map((e) => e.name);
   const find = (re: RegExp) => files.find((n) => re.test(n));
   const read = (file: string | undefined) => (file ? raw(owner, name, branch, file) : Promise.resolve(null));
-  const [readme, pkgText, cargo, pyproject, setupPy, requirements, gomod] = await Promise.all([
+  const [savedText, readme, pkgText, cargo, pyproject, setupPy, requirements, gomod] = await Promise.all([
+    raw(owner, name, branch, ".readme/readme.json"),
     read(find(/^readme(\.md|\.markdown)?$/i)),
     read(find(/^package\.json$/)),
     read(find(/^Cargo\.toml$/)),
@@ -131,6 +139,12 @@ export async function fetchRepo(input: string, token?: string): Promise<RepoFact
   let pkg: Record<string, any> | undefined;
   try {
     pkg = pkgText ? JSON.parse(pkgText) : undefined;
+  } catch {}
+
+  let saved: Config | null = null;
+  try {
+    const parsed = savedText ? JSON.parse(savedText) : null;
+    if (parsed && parsed.version === 1 && parsed.hero && parsed.mode === "repo") saved = parsed;
   } catch {}
 
   const spdx: string | undefined = repo.license?.spdx_id;
@@ -152,6 +166,11 @@ export async function fetchRepo(input: string, token?: string): Promise<RepoFact
     release: release ? { tag: release.tag_name, date: release.published_at || release.created_at || "" } : null,
     ci: ciState(runs?.workflow_runs?.[0]),
     files,
+    dirs,
+    watchers: repo.subscribers_count ?? repo.watchers_count ?? 0,
+    size: repo.size || 0,
+    pushed: repo.pushed_at || "",
+    saved,
     readme: readme ?? "",
     manifests: { package: pkg, cargo: cargo ?? undefined, pyproject: pyproject ?? undefined, setupPy: setupPy ?? undefined, requirements: requirements ?? undefined, gomod: gomod ?? undefined },
   };
@@ -170,7 +189,7 @@ export function repoData(f: RepoFacts): Data {
     streak: { current: 0, longest: 0 },
     pins: [],
     all: [],
-    repo: { forks: f.forks, issues: f.issues, license: f.license, release: f.release, ci: f.ci ? { state: f.ci } : null, topics: f.topics },
+    repo: { forks: f.forks, issues: f.issues, watchers: f.watchers, size: f.size, updated: f.pushed, language: f.language ?? undefined, license: f.license, release: f.release, ci: f.ci ? { state: f.ci } : null, topics: f.topics },
   };
 }
 
@@ -198,7 +217,7 @@ function featureIcon(label: string) {
 }
 
 // Markdown to plain text for card labels.
-function clean(s: string) {
+export function clean(s: string) {
   return s
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
@@ -215,7 +234,7 @@ interface Section {
   lines: string[];
 }
 
-function sections(md: string): Section[] {
+export function sections(md: string): Section[] {
   const out: Section[] = [];
   let cur: Section | null = null;
   let fence = false;
@@ -231,7 +250,7 @@ function sections(md: string): Section[] {
 }
 
 // Body of the first section whose title matches, including its subsections.
-function find(secs: Section[], re: RegExp): string[] | null {
+export function find(secs: Section[], re: RegExp): string[] | null {
   const i = secs.findIndex((s) => re.test(s.title));
   if (i < 0) return null;
   const out = [...secs[i].lines];
@@ -243,7 +262,7 @@ function find(secs: Section[], re: RegExp): string[] | null {
 }
 
 // A card row holds one short line: keep the first sentence and cap the length.
-function short(text: string, max = 100) {
+export function short(text: string, max = 100) {
   const first = text.split(/(?<=[.!?])\s/)[0];
   return first.length > max ? first.slice(0, max - 1).replace(/\s+\S*$/, "") + "…" : first;
 }
@@ -261,7 +280,7 @@ function bullets(lines: string[], max: number) {
   return out;
 }
 
-function firstParagraph(lines: string[], max = 220) {
+export function firstParagraph(lines: string[], max = 220) {
   const buf: string[] = [];
   let fence = false;
   for (const l of lines) {
@@ -343,6 +362,37 @@ function setup(f: RepoFacts) {
   return { install, build, run };
 }
 
+// A short tree of the top level of the repository, with a note for the folders everyone knows.
+const FOLDER_NOTES: Record<string, string> = {
+  src: "Source code",
+  lib: "Library code",
+  app: "Application",
+  packages: "Workspace packages",
+  docs: "Documentation",
+  test: "Tests",
+  tests: "Tests",
+  scripts: "Helper scripts",
+  public: "Static files",
+  assets: "Images and other assets",
+  examples: "Usage examples",
+  bin: "Executables",
+  config: "Configuration",
+  ".github": "Workflows and templates",
+};
+const SKIP_DIRS = /^(\.git|node_modules|dist|build|target|out|\.idea|\.vscode|\.readme|__pycache__|venv|\.venv)$/;
+const KEY_FILES = /^(package\.json|Cargo\.toml|pyproject\.toml|go\.mod|Makefile|Dockerfile|docker-compose\.ya?ml|LICENSE.*|CONTRIBUTING\.md)$/i;
+
+function treeFrom(f: RepoFacts, notes: Map<string, string>) {
+  const lines: string[] = [];
+  const dirs = f.dirs.filter((d) => !SKIP_DIRS.test(d)).slice(0, 9);
+  for (const d of dirs) {
+    const note = notes.get(d) ?? FOLDER_NOTES[d];
+    lines.push(note ? `${d}/  # ${note}` : `${d}/`);
+  }
+  for (const n of f.files.filter((x) => !f.dirs.includes(x) && KEY_FILES.test(x)).slice(0, 4)) lines.push(notes.has(n) ? `${n}  # ${notes.get(n)}` : n);
+  return lines.join("\n");
+}
+
 // Card text for a repository, taken from its files. The result is the starting point: every field is editable.
 export function repoContent(f: RepoFacts) {
   const secs = f.readme ? sections(f.readme) : [];
@@ -354,25 +404,29 @@ export function repoContent(f: RepoFacts) {
   const contrib = grab(/^contribut/i);
   const translate = grab(/translat|localiz|localis|i18n/i);
   const s = setup(f);
+  const code = (re: RegExp) => {
+    const body = grab(re);
+    return body ? firstCodeBlock(body, 10) : [];
+  };
+  const installDoc = code(/^(install|setup|download)/i);
+  const buildDoc = code(/^(build|compil|development|developing|from source)|building/i);
   const archItems = arch ? bullets(arch, 5) : [];
   const archEntries: Entry[] = archItems.map((line) => {
     const m = /^([\w./@-]{1,28})\s*[:—–-]\s*(.+)$/.exec(line);
     return m ? { name: m[1], text: m[2] } : { name: "", text: line };
   });
-  if (!archEntries.length && arch) {
-    const para = firstParagraph(arch);
-    if (para) archEntries.push({ name: "", text: para });
-  }
+  const notes = new Map(archEntries.filter((e) => e.name).map((e) => [e.name.replace(/\/+$/, ""), e.text]));
+  const tree = treeFrom(f, notes);
   const features: Item[] = (feat ? bullets(feat, 6) : []).map((label) => ({ icon: featureIcon(label), label }));
   const groups: Group[] = features.length ? [{ title: "", items: features }] : [];
   const hasContributing = f.files.some((n) => /^contributing(\.md)?$/i.test(n));
   return {
     features: groups,
-    install: s.install,
-    build: s.build,
+    install: installDoc.length ? installDoc : s.install,
+    build: buildDoc.length ? buildDoc : s.build,
     usage: usage && firstCodeBlock(usage).length ? firstCodeBlock(usage) : s.run,
     shortcuts: keys ? shortcutsFrom(keys) : [],
-    architecture: archEntries.filter((e) => e.text),
+    architecture: tree,
     contributing: contrib ? firstParagraph(contrib) : hasContributing ? "See CONTRIBUTING.md for how to contribute." : "",
     translate: translate ? firstParagraph(translate) : "",
   };
@@ -381,6 +435,8 @@ export function repoContent(f: RepoFacts) {
 // A saved setup keeps its own text. Loading a repository fills the cards from the repository once,
 // and every later refresh only updates the figures.
 export function applyRepo(c: Config, f: RepoFacts, lang: Lang): Config {
+  // A repository that already uses an Expressive Readme opens exactly as it was saved.
+  if (f.saved) return { ...withDefaults({ ...f.saved, login: f.owner, repoName: f.name, mode: "repo" }, lang) };
   const t = repoContent(f);
   const chips: Item[] = [];
   if (f.language) chips.push({ icon: LANG_ICONS[f.language] || "code", label: f.language });
@@ -396,15 +452,32 @@ export function applyRepo(c: Config, f: RepoFacts, lang: Lang): Config {
     mode: "repo",
     login: f.owner,
     repoName: f.name,
-    hero: { ...c.hero, greeting: `${f.owner} /`, name: "", subtitle: f.description || c.hero.subtitle, chips: chips.slice(0, 4) },
+    hero: {
+      ...c.hero,
+      greeting: `${f.owner} /`,
+      name: "",
+      subtitle: f.description || firstParagraph(sections(f.readme)[0]?.lines ?? [], 140) || c.hero.subtitle,
+      chips: chips.slice(0, 4),
+      // The picture is an icon that suits the project; the owner's avatar stays one click away.
+      avatarSource: "icon",
+      avatarIcon: pickIcon({ name: f.name, text: f.description, fork: false, stars: f.stars, language: f.language, topics: f.topics, url: f.url }),
+    },
     features: { ...c.features, groups: t.features.length ? t.features : c.features.groups },
     install: { ...c.install, lines: t.install },
     build: { ...c.build, lines: t.build },
     usage: { ...c.usage, lines: t.usage },
     shortcuts: { ...c.shortcuts, items: t.shortcuts },
-    architecture: { ...c.architecture, items: t.architecture },
-    contributing: { ...c.contributing, text: t.contributing || c.contributing.text, translate: t.translate || c.contributing.translate },
+    architecture: { title: c.architecture.title, tree: t.architecture || c.architecture.tree },
+    contributing: {
+      title: c.contributing.title,
+      cards: [
+        { icon: "handshake", title: c.contributing.cards[0]?.title ?? "Contribute", text: t.contributing || c.contributing.cards[0]?.text || "" },
+        ...(t.translate ? [{ icon: "translate", title: c.contributing.cards[1]?.title ?? "Translate", text: t.translate }] : []),
+      ],
+    },
     license: { ...c.license, name: f.license || c.license.name },
+    // The demo pictures do not belong to a real project; uploaded ones stay.
+    screenshots: { ...c.screenshots, items: c.screenshots.items.filter((x) => !x.image.startsWith("data:image/svg+xml,")) },
     buttons: { ...c.buttons, items: buttons },
   };
 }

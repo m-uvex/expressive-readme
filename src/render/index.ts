@@ -1,25 +1,31 @@
-import { about, AUTO_ICONS, buttons, card, contrib, credit, divider, hero, heatmap, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak, wave } from "./blocks";
+import { about, AUTO_ICONS, buttons, card, contrib, credit, divider, hero, heatmap, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak } from "./blocks";
 import { FEATURE_ICON_NAMES } from "./repo";
-import { architecture, build, contributing, features, install, languages, license, repostats, shortcuts, usage } from "./repoblocks";
+import { tile, tileIcon, TILE_META } from "./tiles";
+import { TREE_ICONS, architecture, build, contributing, features, install, languages, license, repostats, screenshots, shortcuts, usage } from "./repoblocks";
 import { esc } from "./kit";
 import { palette } from "./palette";
-import type { BlockId, Config, Data, Icons, Lang, Mode } from "./types";
+import type { BlockId, Config, Data, Divider, Icons, InfoCard, Shot, Lang, Mode, Tile, TileKind } from "./types";
 
 export * from "./types";
 export { palette } from "./palette";
+export * from "./profile";
 export * from "./repo";
+export * from "./tiles";
 export { TEXT_ICON } from "./kit";
 export { REPO_URL, SITE_URL } from "./blocks";
 
-export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "overview", "contrib", "heatmap", "streak", "wave", "buttons"];
+export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "overview", "contrib", "heatmap", "streak", "divider-wave", "buttons"];
 // Repository mode keeps the same editor and the same shared blocks, with its own cards.
-export const REPO_BLOCKS: BlockId[] = ["hero", "buttons", "repostats", "features", "install", "build", "usage", "shortcuts", "architecture", "languages", "contributing", "license", "wave", "socials"];
+export const REPO_BLOCKS: BlockId[] = ["hero", "buttons", "repostats", "features", "screenshots", "install", "build", "usage", "shortcuts", "architecture", "languages", "contributing", "license", "divider-wave", "socials"];
 export const blocksFor = (mode?: Mode) => (mode === "repo" ? REPO_BLOCKS : BLOCKS);
 
 // Blocks added after the first release: shown in new setups, hidden in saved profiles that predate them.
 export const OPTIONAL_BLOCKS: BlockId[] = ["overview", "contrib", "heatmap"];
 
 // Defaults
+// The wave under the header is an ordinary divider, so it is edited like any other.
+export const WAVE: Divider = { id: "wave", shape: "wave", align: "center", text: "", icon: "" };
+
 export function defaults(login: string, lang: Lang): Config {
   const ru = lang === "ru";
   return {
@@ -39,6 +45,8 @@ export function defaults(login: string, lang: Lang): Config {
       typing: true,
       avatarShape: "cookie12",
       avatarMotion: "halo",
+      avatarSource: "github",
+      avatarIcon: "person",
       chips: [
         { icon: "location_on", label: ru ? "Земля" : "Earth" },
         { icon: "code", label: "TypeScript · Python" },
@@ -74,10 +82,8 @@ export function defaults(login: string, lang: Lang): Config {
     },
     stats: {
       title: ru ? "Активность на GitHub" : "GitHub activity",
-      stars: ru ? "Звёзд получено" : "Stars earned",
-      contributions: ru ? "Вкладов за год" : "Contributions this year",
-      repos: ru ? "Публичных проектов" : "Public projects",
-      followers: ru ? "Подписчиков" : "Followers",
+      tiles: (["stars", "contributions", "repos", "followers"] as const).map((k) => tile(k, lang)),
+      showCalendar: true,
       calendar: ru ? "Последние 21 день" : "Last 21 days",
       weekdays: ru ? "ВПВСЧПС" : "SMTWTFS",
       languages: ru ? "Языки в моих проектах" : "Languages across my projects",
@@ -85,8 +91,7 @@ export function defaults(login: string, lang: Lang): Config {
     },
     streak: {
       title: ru ? "Серия" : "Streak",
-      current: ru ? "Текущая серия" : "Current streak",
-      longest: ru ? "Рекорд за год" : "Longest this year",
+      tiles: (["streak", "longest"] as const).map((k) => tile(k, lang)),
       days: ru ? "дн." : "days",
     },
     socials: {
@@ -99,30 +104,43 @@ export function defaults(login: string, lang: Lang): Config {
       fill: "tonal",
       card: true,
     },
-    overview: { title: ru ? "Обзор активности" : "Activity overview", caption: ru ? "Последние 30 дней" : "Last 30 days" },
-    contrib: { title: ru ? "Вклад по месяцам" : "Contribution activity", caption: ru ? "Последние 12 месяцев" : "Last 12 months" },
-    heatmap: { title: ru ? "Карта вкладов" : "Contributions heatmap", caption: ru ? "Последние 52 недели" : "Last 52 weeks" },
-    dividers: [],
+    overview: {
+      title: ru ? "Обзор активности" : "Activity overview",
+      caption: ru ? "Последние 30 дней" : "Last 30 days",
+      tiles: (["contributions", "streak", "longest"] as const).map((k) => tile(k, lang)),
+      showStrip: true,
+      days: 30,
+    },
+    contrib: { title: ru ? "Вклад по месяцам" : "Contribution activity", caption: ru ? "Последние 12 месяцев" : "Last 12 months", months: 12, values: true },
+    heatmap: { title: ru ? "Карта вкладов" : "Contributions heatmap", caption: ru ? "Последние 52 недели" : "Last 52 weeks", weeks: 52, cell: "square", legend: true },
+    dividers: [{ ...WAVE }],
     repostats: {
       title: ru ? "Коротко" : "At a glance",
-      stars: ru ? "Звёзд" : "Stars",
-      forks: ru ? "Форков" : "Forks",
-      issues: ru ? "Открытых задач" : "Open issues",
-      release: ru ? "Последний релиз" : "Latest release",
+      tiles: (["stars", "forks", "issues", "release"] as const).map((k) => tile(k, lang)),
       noRelease: ru ? "Релизов нет" : "No releases",
       passing: ru ? "Сборка проходит" : "Build passing",
       failing: ru ? "Сборка падает" : "Build failing",
       running: ru ? "Сборка идёт" : "Build running",
+      showBuild: true,
+      showDate: true,
+      showTopics: true,
     },
     features: { title: ru ? "Возможности" : "Features", groups: [{ title: "", items: [] }] },
     install: { title: ru ? "Установка" : "Installation", caption: "", lines: [] },
     build: { title: ru ? "Сборка из исходников" : "Building from source", caption: "", lines: [] },
     usage: { title: ru ? "Использование" : "Usage", caption: "", lines: [] },
     shortcuts: { title: ru ? "Горячие клавиши" : "Keyboard shortcuts", items: [] },
-    architecture: { title: ru ? "Архитектура" : "Architecture", items: [] },
+    architecture: { title: ru ? "Архитектура" : "Architecture", tree: "" },
     languages: { title: ru ? "Языки" : "Languages" },
-    contributing: { title: ru ? "Участие" : "Get involved", contributeTitle: ru ? "Помочь проекту" : "Contribute", text: "", translateTitle: ru ? "Переводы" : "Translate", translate: "" },
+    contributing: {
+      title: ru ? "Участие" : "Get involved",
+      cards: [
+        { icon: "handshake", title: ru ? "Помочь проекту" : "Contribute", text: "" },
+        { icon: "translate", title: ru ? "Переводы" : "Translate", text: "" },
+      ],
+    },
     license: { title: ru ? "Лицензия" : "License", name: "", text: "" },
+    screenshots: { title: ru ? "Скриншоты" : "Screenshots", caption: "", layout: "carousel", items: [] },
     buttons: {
       items: [
         { icon: "language", label: ru ? "Мой сайт" : "My website", url: "https://example.com", style: "filled" },
@@ -147,6 +165,8 @@ export function repoDefaults(owner: string, name: string, lang: Lang): Config {
       greeting: `${owner} /`,
       name: "",
       subtitle: ru ? "Уютный редактор пиксель-арта, который работает в браузере." : "A cozy pixel art editor that runs in the browser.",
+      avatarSource: "icon" as const,
+      avatarIcon: "palette",
       chips: [
         { icon: "brand:typescript", label: "TypeScript" },
         { icon: "gavel", label: "MIT" },
@@ -187,40 +207,70 @@ export function repoDefaults(owner: string, name: string, lang: Lang): Config {
     },
     architecture: {
       ...base.architecture,
-      items: [
-        { name: "src/editor", text: ru ? "Холст, инструменты и история" : "Canvas, tools and history" },
-        { name: "src/palette", text: ru ? "Цветовые схемы" : "Color schemes" },
-        { name: "public", text: ru ? "Статические файлы" : "Static assets" },
-      ],
+      tree: ["src/", "  editor/   # " + (ru ? "Холст, инструменты и история" : "Canvas, tools and history"), "  palette/  # " + (ru ? "Цветовые схемы" : "Color schemes"), "  main.ts", "public/      # " + (ru ? "Статические файлы" : "Static assets"), "package.json"].join("\n"),
     },
     contributing: {
       ...base.contributing,
-      text: ru ? "Сделайте форк, создайте ветку и откройте pull request. Небольшие точечные правки проверять проще всего." : "Fork the project, create a branch and open a pull request. Small, focused changes are the easiest to review.",
-      translate: ru ? "Строки лежат в src/i18n. Добавьте файл для своего языка и отправьте pull request." : "Strings live in src/i18n. Add a file for your language and send a pull request.",
+      cards: [
+        { icon: "handshake", title: ru ? "Помочь проекту" : "Contribute", text: ru ? "Сделайте форк, создайте ветку и откройте pull request. Небольшие точечные правки проверять проще всего." : "Fork the project, create a branch and open a pull request. Small, focused changes are the easiest to review." },
+        { icon: "translate", title: ru ? "Переводы" : "Translate", text: ru ? "Строки лежат в src/i18n. Добавьте файл для своего языка и отправьте pull request." : "Strings live in src/i18n. Add a file for your language and send a pull request." },
+      ],
     },
+    screenshots: { ...base.screenshots, items: demoShots(ru) },
     license: { ...base.license, name: "MIT", text: ru ? "Можно свободно использовать, копировать и изменять. Полный текст в файле LICENSE." : "Free to use, copy and modify. The full text is in the LICENSE file." },
   };
 }
 
 // Adds defaults for fields a saved profile.json from an older version does not have.
+// Setups saved before tiles kept their labels in separate fields; carry those labels over.
+function tilesOf(saved: unknown, fallback: Tile[], old: Record<string, unknown>, names: Partial<Record<TileKind, string>>): Tile[] {
+  if (Array.isArray(saved)) return saved as Tile[];
+  return fallback.map((t) => {
+    const key = names[t.kind];
+    const label = key && typeof old[key] === "string" ? (old[key] as string) : t.label;
+    return { ...t, label };
+  });
+}
+
+function treeOf(items: { name: string; text: string }[]) {
+  return items.map((x) => (x.name && x.text ? `${x.name}  # ${x.text}` : x.name || `# ${x.text}`)).join("\n");
+}
+
 export function withDefaults(c: Config, lang: Lang = "en"): Config {
   const repo = c.mode === "repo";
   const base = repo ? repoDefaults(c.login, c.repoName ?? "", lang) : defaults(c.login, lang);
-  const all = blocksFor(c.mode);
   const legacy = c.about as Config["about"] | undefined;
   const about = { title: legacy?.title ?? base.about.title, groups: legacy?.groups ?? (legacy?.items ? [{ title: "", items: legacy.items }] : base.about.groups) };
-  const dividers = c.dividers ?? [];
+
+  // The wave used to be its own block; it is now a divider that can be edited or removed.
+  const oldOrder = (c.order ?? []) as string[];
+  const hadWave = oldOrder.includes("wave");
+  let dividers = c.dividers ?? [];
+  if (hadWave && !dividers.some((x) => x.id === "wave")) dividers = [...dividers, { ...WAVE }];
+  const swap = (b: string) => (b === "wave" ? "divider-wave" : b) as BlockId;
   const dividerIds = dividers.map((x) => `divider-${x.id}` as BlockId);
-  const order = [...(c.order ?? [])].filter((b) => all.includes(b) || dividerIds.includes(b));
+  const all = blocksFor(c.mode).filter((b) => !b.startsWith("divider-") || dividerIds.includes(b) || (!c.order && b === "divider-wave"));
+  const order = oldOrder.map(swap).filter((b) => all.includes(b) || dividerIds.includes(b));
   all.forEach((b, i) => {
     if (order.includes(b)) return;
     const prev = all.slice(0, i).reverse().find((x) => order.includes(x));
     order.splice(prev ? order.indexOf(prev) + 1 : 0, 0, b);
   });
   for (const b of dividerIds) if (!order.includes(b)) order.push(b);
-  const hidden = [...(c.hidden ?? base.hidden)];
-  const saved = new Set(c.order ?? []);
+  const hidden = [...(c.hidden ?? base.hidden)].map(swap);
+  const saved = new Set(oldOrder);
   if (!repo) for (const b of OPTIONAL_BLOCKS) if (!saved.has(b) && !hidden.includes(b)) hidden.push(b);
+
+  const st = (c.stats ?? {}) as unknown as Record<string, unknown>;
+  const sk = (c.streak ?? {}) as unknown as Record<string, unknown>;
+  const rs = (c.repostats ?? {}) as unknown as Record<string, unknown>;
+  const ar = (c.architecture ?? {}) as Config["architecture"];
+  const co = (c.contributing ?? {}) as Config["contributing"];
+  const cards: InfoCard[] = co.cards ?? [
+    { icon: "handshake", title: co.contributeTitle ?? base.contributing.cards[0].title, text: co.text ?? "" },
+    { icon: "translate", title: co.translateTitle ?? base.contributing.cards[1].title, text: co.translate ?? "" },
+  ].filter((x) => x.text.trim());
+
   return {
     ...base,
     ...c,
@@ -230,24 +280,25 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
     about,
     stack: { ...base.stack, ...c.stack },
     projects: { ...base.projects, ...c.projects },
-    stats: { ...base.stats, ...c.stats },
-    streak: { ...base.streak, ...c.streak },
+    stats: { ...base.stats, ...c.stats, tiles: tilesOf(st.tiles, base.stats.tiles, st, { stars: "stars", contributions: "contributions", repos: "repos", followers: "followers" }) },
+    streak: { ...base.streak, ...c.streak, tiles: tilesOf(sk.tiles, base.streak.tiles, sk, { streak: "current", longest: "longest" }) },
     socials: { ...base.socials, ...c.socials },
     buttons: { ...base.buttons, ...c.buttons },
     overview: { ...base.overview, ...c.overview },
     contrib: { ...base.contrib, ...c.contrib },
     dividers,
     heatmap: { ...base.heatmap, ...c.heatmap },
-    repostats: { ...base.repostats, ...c.repostats },
+    repostats: { ...base.repostats, ...c.repostats, tiles: tilesOf(rs.tiles, base.repostats.tiles, rs, { stars: "stars", forks: "forks", issues: "issues", release: "release" }) },
     features: { ...base.features, ...c.features },
     install: { ...base.install, ...c.install },
     build: { ...base.build, ...c.build },
     usage: { ...base.usage, ...c.usage },
     shortcuts: { ...base.shortcuts, ...c.shortcuts },
-    architecture: { ...base.architecture, ...c.architecture },
+    architecture: { title: ar.title ?? base.architecture.title, tree: ar.tree ?? (ar.items ? treeOf(ar.items) : base.architecture.tree) },
     languages: { ...base.languages, ...c.languages },
-    contributing: { ...base.contributing, ...c.contributing },
+    contributing: { title: co.title ?? base.contributing.title, cards },
     license: { ...base.license, ...c.license },
+    screenshots: { ...base.screenshots, ...c.screenshots },
   };
 }
 
@@ -287,12 +338,16 @@ export function usedIcons(c: Config, d: Data) {
   for (const x of c.buttons.items) names.add(x.icon);
   for (const x of c.socials.items) names.add(x.icon);
   names.add("local_fire_department");
+  for (const m of Object.values(TILE_META)) names.add(m.icon);
   if (c.mode === "repo") {
-    for (const n of ["fork_right", "bug_report", "sell", "check_circle", "cancel", "sync", "schedule", "bolt", "download", "build", "play_arrow", "keyboard", "account_tree", "folder", "description", "handshake", "translate", "gavel", ...FEATURE_ICON_NAMES]) names.add(n);
+    for (const n of [...TREE_ICONS, "image", "photo_library", "play_arrow", "fork_right", "bug_report", "sell", "check_circle", "cancel", "sync", "schedule", "bolt", "download", "build", "play_arrow", "keyboard", "account_tree", "folder", "description", "handshake", "translate", "gavel", ...FEATURE_ICON_NAMES]) names.add(n);
     for (const g of c.features.groups) for (const x of g.items) names.add(x.icon);
   }
   for (const x of c.dividers) if (x.icon) names.add(x.icon);
   names.add("trophy");
+  names.add(c.hero.avatarIcon || "person");
+  for (const t of [...c.stats.tiles, ...c.streak.tiles, ...c.overview.tiles, ...c.repostats.tiles]) names.add(tileIcon(t));
+  for (const x of c.contributing.cards) names.add(x.icon);
   for (const o of Object.values(c.projects.overrides)) if (o.icon) names.add(o.icon);
   projectList(c, d).forEach((r, n) => names.add(projectView(c, r, n).icon));
   return [...names].filter(Boolean);
@@ -341,6 +396,7 @@ export function render(c: Config, d: Data, all: Icons, avatar: string | null, th
     if (c.mode === "repo") {
       put("repostats", repostats(ctx));
       put("features", features(ctx));
+      put("screenshots", screenshots(ctx));
       put("install", install(ctx));
       put("build", build(ctx));
       put("usage", usage(ctx));
@@ -349,8 +405,7 @@ export function render(c: Config, d: Data, all: Icons, avatar: string | null, th
       put("languages", languages(ctx));
       put("contributing", contributing(ctx));
       put("license", license(ctx));
-      put("wave", wave(ctx));
-      for (const [name, svg] of Object.entries(socials(ctx))) put(name, svg);
+        for (const [name, svg] of Object.entries(socials(ctx))) put(name, svg);
       for (const [name, svg] of Object.entries(buttons(ctx))) put(name, svg);
       put("credit", credit(ctx));
       for (const dv of c.dividers) if (shown(c, `divider-${dv.id}`)) put(`divider-${dv.id}`, divider(ctx, dv));
@@ -359,7 +414,6 @@ export function render(c: Config, d: Data, all: Icons, avatar: string | null, th
     put("about", about(ctx));
     put("stack", stack(ctx));
     put("stats", stats(ctx));
-    put("wave", wave(ctx));
     put("streak", streak(ctx));
     for (const [name, svg] of Object.entries(socials(ctx))) put(name, svg);
     for (const [name, svg] of Object.entries(buttons(ctx))) put(name, svg);
@@ -393,13 +447,36 @@ const picIn = (dir: string): Pic => (name, alt, width = "100%") =>
   `<picture><source media="(prefers-color-scheme: dark)" srcset="${dir}/${name}-dark.svg">` +
   `<img src="${dir}/${name}-light.svg" width="${width}" alt="${esc(alt)}"></picture>`;
 
+// The text to copy: without the "$" prompts people paste in.
+export const commands = (lines: string[]) => lines.filter((l) => l.trim()).map((l) => l.replace(/^\s*\$\s+/, "")).join("\n");
+
+function codeBlock(code: string, title: string) {
+  const label = /[\u0400-\u04ff]/.test(title) ? "Скопировать" : "Copy";
+  // The fence is longer than any run of backticks inside it.
+  const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return `<details><summary>${label}</summary>\n<div align="left">\n\n${fence}bash\n${code}\n${fence}\n\n</div>\n</details>`;
+}
+
+// Placeholder pictures for the demo repository.
+function demoShots(ru: boolean): Shot[] {
+  const art = (bg: string, fg: string, shapes: string) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice"><rect width="640" height="400" fill="${bg}"/><g fill="${fg}">${shapes}</g></svg>`)}`;
+  const pixels = [[2, 1], [3, 1], [1, 2], [2, 2], [3, 2], [4, 2], [2, 3], [3, 3]].map(([x, y]) => `<rect x="${170 + x * 50}" y="${70 + y * 50}" width="46" height="46" rx="10"/>`).join("");
+  return [
+    { image: art("#ffd9e3", "#8c4a62", pixels), caption: ru ? "Холст" : "The canvas" },
+    { image: art("#ffdcc1", "#7d5635", [0, 1, 2, 3, 4].map((n) => `<circle cx="${120 + n * 100}" cy="200" r="${34 + n * 4}" opacity="${0.4 + n * 0.15}"/>`).join("")), caption: ru ? "Палитры" : "Palettes" },
+    { image: art("#e3bdc6", "#43292f", [0, 1, 2].map((n) => `<rect x="90" y="${80 + n * 90}" width="${460 - n * 90}" height="60" rx="30"/>`).join("")), caption: ru ? "История правок" : "History" },
+  ];
+}
+
 // A card with nothing in it is left out of a repository README.
 function hasContent(c: Config, id: BlockId) {
   if (id === "install" || id === "build" || id === "usage") return c[id].lines.some((l) => l.trim());
   if (id === "shortcuts") return c.shortcuts.items.some((x) => x.keys.trim());
-  if (id === "architecture") return c.architecture.items.some((x) => x.name.trim() || x.text.trim());
+  if (id === "architecture") return !!c.architecture.tree.trim();
   if (id === "features") return c.features.groups.some((g) => g.items.length);
-  if (id === "contributing") return !!(c.contributing.text.trim() || c.contributing.translate.trim());
+  if (id === "screenshots") return c.screenshots.items.length > 0;
+  if (id === "contributing") return c.contributing.cards.some((x) => x.title.trim() || x.text.trim());
   if (id === "license") return !!(c.license.name.trim() || c.license.text.trim());
   return true;
 }
@@ -412,13 +489,14 @@ export function readme(c: Config, d: Data, files: Record<string, string>) {
     if (c.hidden.includes(id)) continue;
     if (c.mode === "repo" && (!hasContent(c, id) || (id === "languages" && !d.languages.length))) continue;
     if (id === "hero") parts.push(pic("hero", `${c.hero.greeting} ${c.hero.name || (c.mode === "repo" ? c.repoName : c.login)}`));
-    if (c.mode === "repo" && ["repostats", "features", "install", "build", "usage", "shortcuts", "architecture", "languages", "contributing", "license"].includes(id)) {
+    if (c.mode === "repo" && ["repostats", "features", "screenshots", "install", "build", "usage", "shortcuts", "architecture", "languages", "contributing", "license"].includes(id)) {
       parts.push(pic(id, c[id as "install"].title));
     }
+    // Text in a picture cannot be copied, so the commands are also folded away under the card.
+    if (c.mode === "repo" && (id === "install" || id === "build" || id === "usage")) parts.push(codeBlock(commands(c[id].lines), c[id].title));
     if (id === "about") parts.push(pic("about", c.about.title));
     if (id === "stack") parts.push(pic("stack", c.stack.title));
     if (id === "stats") parts.push(pic("stats", c.stats.title));
-    if (id === "wave") parts.push(pic("wave", ""));
     if (id === "overview") parts.push(pic("overview", c.overview.title));
     if (id === "contrib") parts.push(pic("contrib", c.contrib.title));
     if (id === "heatmap") parts.push(pic("heatmap", c.heatmap.title));

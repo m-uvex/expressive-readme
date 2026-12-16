@@ -105,19 +105,80 @@ export function shape(kind: ShapeName, cx: number, cy: number, r: number) {
 // Icons
 export const TEXT_ICON = "text:";
 
-// A text icon is the user's own label (e.g. "TS" or "Hi!") centred in the icon slot.
+// A text icon is the user's own label (e.g. "TS" or "Hi!") in the icon slot. It can carry options after a bar,
+// like "text:TS|font=mono,w=800,bg=solid,shape=clover,z=110": font, weight, a tinted or solid shape behind it, and size.
+export interface TextIconStyle {
+  font: "sans" | "mono" | "serif";
+  weight: 400 | 700 | 800;
+  bg: "none" | "tint" | "solid";
+  shape: ShapeName;
+  scale: number; // percent
+}
+
+export const TEXT_DEFAULT: TextIconStyle = { font: "sans", weight: 700, bg: "none", shape: "cookie", scale: 100 };
+
+export function parseTextIcon(name: string): { label: string } & TextIconStyle {
+  const body = name.startsWith(TEXT_ICON) ? name.slice(TEXT_ICON.length) : name;
+  const bar = body.indexOf("|");
+  const label = (bar < 0 ? body : body.slice(0, bar)).trim();
+  const out = { label, ...TEXT_DEFAULT };
+  if (bar >= 0) {
+    for (const pair of body.slice(bar + 1).split(",")) {
+      const [k, v] = pair.split("=");
+      if (k === "font" && (v === "mono" || v === "serif" || v === "sans")) out.font = v;
+      if (k === "w" && [400, 700, 800].includes(Number(v))) out.weight = Number(v) as TextIconStyle["weight"];
+      if (k === "bg" && (v === "tint" || v === "solid" || v === "none")) out.bg = v;
+      if (k === "shape" && SHAPE_NAMES.includes(v as ShapeName)) out.shape = v as ShapeName;
+      if (k === "z" && Number(v) >= 50 && Number(v) <= 160) out.scale = Number(v);
+    }
+  }
+  return out;
+}
+
+export function textIconName(label: string, st: Partial<TextIconStyle> = {}) {
+  const o = { ...TEXT_DEFAULT, ...st };
+  const parts: string[] = [];
+  if (o.font !== TEXT_DEFAULT.font) parts.push(`font=${o.font}`);
+  if (o.weight !== TEXT_DEFAULT.weight) parts.push(`w=${o.weight}`);
+  if (o.bg !== TEXT_DEFAULT.bg) parts.push(`bg=${o.bg}`);
+  if (o.bg !== "none" && o.shape !== TEXT_DEFAULT.shape) parts.push(`shape=${o.shape}`);
+  if (o.scale !== TEXT_DEFAULT.scale) parts.push(`z=${o.scale}`);
+  return TEXT_ICON + label.trim() + (parts.length ? "|" + parts.join(",") : "");
+}
+
 export function textIconSize(label: string, size: number) {
   const fit = (size * 0.92) / Math.max(textWidth(label, 1, 700), 0.01);
   return Math.max(size * 0.42, Math.min(size * 0.62, fit)); // long labels may run past the slot rather than become unreadable
 }
 
+const SERIF = "Georgia,'Times New Roman',serif";
+
+function tag(s: string) {
+  let h = 5381;
+  for (let n = 0; n < s.length; n++) h = ((h << 5) + h + s.charCodeAt(n)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export function textIconMarkup(name: string, x: number, y: number, size: number, fill: string) {
+  const o = parseTextIcon(name);
+  if (!o.label) return "";
+  const boxed = o.bg !== "none";
+  const fs = textIconSize(o.label, boxed ? size * 0.74 : size) * (o.scale / 100);
+  const cx = x + size / 2;
+  const cy = y + size / 2;
+  const family = o.font === "serif" ? SERIF : undefined;
+  const text = (color: string) => txt(cx, cy + fs * 0.36, o.label, fs, color, { weight: o.weight, anchor: "middle", mono: o.font === "mono", family });
+  if (!boxed) return text(fill);
+  const d = shape(o.shape, cx, cy, size * 0.5);
+  if (o.bg === "tint") return `<path d="${d}" fill="${fill}" opacity=".18"/>` + text(fill);
+  // Solid: the shape is filled and the text is cut out of it.
+  const id = `ti${tag(name + x.toFixed(1) + y.toFixed(1) + size)}`;
+  const box = `x="${(x - 2).toFixed(1)}" y="${(y - 2).toFixed(1)}" width="${(size + 4).toFixed(1)}" height="${(size + 4).toFixed(1)}"`;
+  return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><path d="${d}" fill="#fff"/>${text("#000")}</mask><rect ${box} fill="${fill}" mask="url(#${id})"/>`;
+}
+
 export function icon(icons: Icons, name: string, x: number, y: number, size: number, fill: string) {
-  if (name.startsWith(TEXT_ICON)) {
-    const label = name.slice(TEXT_ICON.length).trim();
-    if (!label) return "";
-    const fs = textIconSize(label, size);
-    return txt(x + size / 2, y + size / 2 + fs * 0.36, label, fs, fill, { weight: 700, anchor: "middle" });
-  }
+  if (name.startsWith(TEXT_ICON)) return textIconMarkup(name, x, y, size, fill);
   if (name.startsWith("brand:")) {
     const b = icons.brand[name.slice(6)];
     if (!b) return "";
@@ -132,10 +193,11 @@ export function icon(icons: Icons, name: string, x: number, y: number, size: num
 // Svg
 export function txt(
   x: number, y: number, s: string, size: number, fill: string,
-  o: { weight?: number; cls?: string; delay?: number; anchor?: string; extra?: string; mono?: boolean } = {},
+  o: { weight?: number; cls?: string; delay?: number; anchor?: string; extra?: string; mono?: boolean; family?: string } = {},
 ) {
   let style = `font-size:${size}px;font-weight:${o.weight ?? 400};`;
   if (o.mono) style += `font-family:${MONO};font-variation-settings:normal;`;
+  else if (o.family) style += `font-family:${o.family};font-variation-settings:normal;`;
   if (o.delay !== undefined) style += `animation-delay:${o.delay.toFixed(2)}s;`;
   const c = o.cls ? ` class="${o.cls}"` : "";
   return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${fill}" text-anchor="${o.anchor ?? "start"}" style="${style}"${c}${o.extra ?? ""}>${esc(s)}</text>`;
@@ -155,6 +217,7 @@ const CSS = `
 .grow{transform-box:fill-box;transform-origin:left center;animation:grow 1.1s cubic-bezier(.2,0,0,1) both}
 .wght{animation:wght 1.6s cubic-bezier(.2,0,0,1) .2s both}
 .wave{animation:wave 2.4s linear infinite}
+.zig{animation:zig .8s linear infinite}
 .blink{animation:blink 1s step-end infinite}
 @keyframes blink{50%{opacity:0}}
 @keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
@@ -165,6 +228,7 @@ const CSS = `
 @keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes wght{from{font-variation-settings:'ROND' 100,'wght' 400}to{font-variation-settings:'ROND' 100,'wght' 760}}
 @keyframes wave{from{transform:translateX(0)}to{transform:translateX(-48px)}}
+@keyframes zig{from{transform:translateX(0)}to{transform:translateX(-16px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}`;
 
 export function svg(w: number, h: number, body: string, title: string, motion = true, extra = "") {
