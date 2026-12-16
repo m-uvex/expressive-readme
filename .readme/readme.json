@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "mode": "repo",
+  "login": "m-uvex",
+  "repoName": "expressive-readme",
+  "kind": "user",
+  "seed": "#FF5CA8",
+  "seedFromAvatar": false,
+  "scheme": "tonalSpot",
+  "motion": true,
+  "iconFill": true,
+  "order": [
+    "hero",
+    "buttons",
+    "repostats",
+    "features",
+    "screenshots",
+    "install",
+    "build",
+    "usage",
+    "shortcuts",
+    "architecture",
+    "languages",
+    "contributing",
+    "license",
+    "divider-wave",
+    "socials"
+  ],
+  "hidden": [],
+  "hero": {
+    "greeting": "m-uvex /",
+    "name": "",
+    "subtitle": "Material 3 Expressive README generator for GitHub profiles and repositories with daily auto-updates.",
+    "typing": true,
+    "avatarShape": "cookie12",
+    "avatarMotion": "halo",
+    "avatarSource": "icon",
+    "avatarIcon": "palette",
+    "chips": [
+      { "icon": "brand:typescript", "label": "TypeScript" },
+      { "icon": "gavel", "label": "MIT" },
+      { "icon": "sell", "label": "v.0.1.0" }
+    ]
+  },
+  "features": {
+    "title": "Features",
+    "groups": [
+      {
+        "title": "",
+        "items": [
+          { "icon": "palette", "label": "Material 3 Expressive design with dynamic theming" },
+          { "icon": "public", "label": "Works offline, right in the browser" },
+          { "icon": "bolt", "label": "Fast, no build step for generated READMEs" },
+          { "icon": "translate", "label": "Interface in English and Russian" },
+          { "icon": "auto_awesome_mosaic", "label": "Profile and repository README modes" },
+          { "icon": "schedule", "label": "Daily auto-updates via GitHub Actions" }
+        ]
+     }
+    ]
+  },
+  "install": {
+    "title": "Installation",
+    "caption": "",
+    "lines": [
+      "git clone https://github.com/m-uvex/expressive-readme.git",
+      "cd expressive-readme",
+      "npm install"
+    ]
+  },
+  "build": {
+    "title": "Building from source",
+    "caption": "",
+    "lines": [
+      "npm run build"
+    ]
+  },
+  "usage": {
+    "title": "Usage",
+    "caption": "Start the dev server and open the address it prints.",
+    "lines": [
+      "npm run dev",
+      "# http://localhost:5230"
+    ]
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "items": []
+  },
+  "architecture": {
+    "title": "Architecture",
+    "tree": "src/\n  render/      # SVG generation, layout, blocks\n  app/         # React web generator\n  cli/         # CLI renderer for CI\nscripts/      # Build scripts (assets, renderer)\npublic/       # Static assets (fonts, icons)\naction/       # GitHub Action entry point"
+  },
+  "languages": {
+    "title": "Languages"
+  },
+  "contributing": {
+    "title": "Get involved",
+    "cards": [
+      { "icon": "handshake", "title": "Contribute", "text": "PRs welcome for new blocks, icons, or features." },
+      { "icon": "translate", "title": "Translate", "text": "Help add more languages to the generator." }
+    ]
+  },
+  "license": {
+    "title": "License",
+    "name": "MIT",
+    "text": ""
+  },
+  "screenshots": {
+    "title": "Screenshots",
+    "caption": "",
+    "layout": "carousel",
+    "items": []
+  },
+  "buttons": {
+    "items": [
+      { "icon": "download", "label": "Releases", "url": "https://github.com/m-uvex/expressive-readme/releases", "style": "filled" },
+      { "icon": "bug_report", "label": "Issues", "url": "https://github.com/m-uvex/expressive-readme/issues", "style": "tonal" }
+    ]
+  },
+  "socials": {
+    "items": [
+      { "icon": "brand:github", "url": "https://github.com/m-uvex" }
+    ],
+    "variant": "chip",
+    "fill": "tonal",
+    "card": true
+  }
+}
