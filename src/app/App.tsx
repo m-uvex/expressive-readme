@@ -946,13 +946,21 @@ function Landing({ login, t, dark, lang, onRemix, onScratch }: { login: string; 
   const [theirs, setTheirs] = useState<Config | null>(null);
   const [missing, setMissing] = useState(false);
   const [view, setView] = useState<{ data: Data; avatar: string | null } | null>(null);
+  const isRepo = login.includes("/");
   useEffect(() => {
     const name = encodeURIComponent(login);
-    fetch(`https://raw.githubusercontent.com/${name}/${name}/main/profile.json`)
+    const configUrl = isRepo
+      ? `https://raw.githubusercontent.com/${name}/main/.readme/readme.json`
+      : `https://raw.githubusercontent.com/${name}/${name}/main/profile.json`;
+    fetch(configUrl)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((c: Config) => setTheirs(migrate(c, lang)))
       .catch(() => setMissing(true));
-    loadProfile(login).then(setView).catch(() => {});
+    if (isRepo) {
+      loadRepo(login).then(setView).catch(() => {});
+    } else {
+      loadProfile(login).then(setView).catch(() => {});
+    }
   }, [login]);
   const hero = useMemo(() => {
     if (!theirs) return null;

@@ -4,8 +4,8 @@ import type { Config, Data, Divider, DividerShape, Group, Icons, LinkButton, Pal
 
 export const W = 840;
 export const CARD_SHAPES: ShapeName[] = ["cookie", "clover", "sunny", "flower"];
-export const REPO_URL = "https://github.com/ProTechPh/expressive-profile";
-export const SITE_URL = "https://ProTechPh.github.io/expressive-profile/";
+export const REPO_URL = "https://github.com/m-uvex/expressive-readme";
+export const SITE_URL = "https://readme.muvex.dev/";
 export const ORIGINAL_REPO_URL = "https://github.com/metawka/expressive-profile";
 
 const ICON_RULES: [string[], string][] = [

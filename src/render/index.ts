@@ -515,6 +515,7 @@ export function readme(c: Config, d: Data, files: Record<string, string>) {
       parts.push(linkRow(files, "button", links, "auto", "&nbsp;&nbsp;", pic));
     }
   }
-  parts.push(`<a href="${SITE_URL}?from=${encodeURIComponent(c.login)}">${pic("credit", "Made with Expressive Readme", "auto")}</a>`);
+  const from = c.mode === "repo" && c.repoName ? `${c.login}/${c.repoName}` : c.login;
+  parts.push(`<a href="${SITE_URL}?from=${encodeURIComponent(from)}">${pic("credit", "Made with Expressive Readme", "auto")}</a>`);
   return '<div align="center">\n\n' + parts.join("\n\n") + "\n\n</div>\n";
 }

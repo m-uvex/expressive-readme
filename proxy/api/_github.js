@@ -1,5 +1,5 @@
 export const CLIENT_ID = "Ov23liY5DJwj4qqF4gPH";
-const ORIGINS = ["https://ProTechPh.github.io", "http://localhost:5230"];
+const ORIGINS = ["https://readme.muvex.dev", "http://localhost:5230"];
 
 export function cors(req, res) {
   const origin = req.headers.origin;

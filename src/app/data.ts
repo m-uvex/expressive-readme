@@ -439,6 +439,7 @@ jobs:
 `;
 
 // A repository README refreshes its figures the same way. Everything it generates sits in .readme/, apart from README.md.
+// The workflow also updates the local renderer from upstream so fixes propagate automatically.
 const WORKFLOW_REPO = `name: Update README
 
 on:
@@ -463,6 +464,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Update renderer from upstream
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/m-uvex/expressive-readme/main/action/render.mjs -o .readme/render.mjs
       - name: Render
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}

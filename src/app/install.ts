@@ -90,7 +90,6 @@ export async function install(token: string, login: string, files: Record<string
   step(0);
   const owner = encodeURIComponent(login);
   let repo = await gh(token, `/repos/${owner}/${name}`);
-  // A repository README goes into a project that already exists.
   if (!create && repo.status !== 200) throw new InstallError("noRepo");
   if (repo.status === 404) {
     repo = await gh(token, org ? `/orgs/${owner}/repos` : "/user/repos", {
@@ -102,22 +101,55 @@ export async function install(token: string, login: string, files: Record<string
 
   step(1);
   const branch = repo.body?.default_branch || "main";
-  const shas = new Map<string, string>();
-  try {
-    const tree = await gh(token, `/repos/${owner}/${name}/git/trees/${branch}?recursive=1`);
-    for (const item of tree.body?.tree ?? []) if (item.type === "blob") shas.set(item.path, item.sha);
-  } catch {}
 
+  // Get the latest commit SHA on the branch
+  const branchRef = await gh(token, `/repos/${owner}/${name}/git/ref/heads/${branch}`);
+  if (branchRef.status !== 200) throw new InstallError("branchRef");
+  const latestCommitSha = branchRef.body?.object?.sha;
+
+  // Get the base tree SHA from the latest commit
+  const commit = await gh(token, `/repos/${owner}/${name}/git/commits/${latestCommitSha}`);
+  if (commit.status !== 200) throw new InstallError("commit");
+  const baseTreeSha = commit.body?.tree?.sha;
+
+  // Create blobs for all files
   step(2);
+  const blobs: Array<{ path: string; mode: string; type: string; sha: string }> = [];
   for (const [path, content] of Object.entries(files)) {
-    const apiPath = path.split("/").map(encodeURIComponent).join("/");
-    const sha = shas.get(path);
-    const r = await gh(token, `/repos/${owner}/${name}/contents/${apiPath}`, {
-      method: "PUT",
-      body: JSON.stringify({ message: "Added Expressive Readme", content: base64(content), branch, ...(sha ? { sha } : {}) }),
+    const blob = await gh(token, `/repos/${owner}/${name}/git/blobs`, {
+      method: "POST",
+      body: JSON.stringify({ content, encoding: "utf-8" }),
     });
-    if (r.status !== 200 && r.status !== 201) throw new InstallError("upload");
+    if (blob.status !== 201) throw new InstallError("blob");
+    blobs.push({ path, mode: "100644", type: "blob", sha: blob.body.sha });
   }
+
+  // Create a new tree with all files
+  const tree = await gh(token, `/repos/${owner}/${name}/git/trees`, {
+    method: "POST",
+    body: JSON.stringify({ base_tree: baseTreeSha, tree: blobs }),
+  });
+  if (tree.status !== 201) throw new InstallError("tree");
+  const newTreeSha = tree.body.sha;
+
+  // Create a single commit with the new tree
+  const newCommit = await gh(token, `/repos/${owner}/${name}/git/commits`, {
+    method: "POST",
+    body: JSON.stringify({
+      message: "Added Expressive Readme",
+      tree: newTreeSha,
+      parents: [latestCommitSha],
+    }),
+  });
+  if (newCommit.status !== 201) throw new InstallError("commit");
+  const newCommitSha = newCommit.body.sha;
+
+  // Update the branch reference to point to the new commit
+  const updateRef = await gh(token, `/repos/${owner}/${name}/git/refs/heads/${branch}`, {
+    method: "PATCH",
+    body: JSON.stringify({ sha: newCommitSha, force: false }),
+  });
+  if (updateRef.status !== 200) throw new InstallError("updateRef");
 
   step(3);
 }
