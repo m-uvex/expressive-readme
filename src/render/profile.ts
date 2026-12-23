@@ -1,7 +1,7 @@
 // Reading an existing profile README. An Expressive Readme keeps its setup in profile.json and opens exactly as saved;
 // any other README is read for the parts that can be recognised, and everything stays editable.
 import { clean, short } from "./repo";
-import type { Config, Item, Social } from "./types";
+import type { Config, Item, RepoCard, Social } from "./types";
 
 export interface ProfileParts {
   greeting?: string;
@@ -15,7 +15,7 @@ export interface ProfileParts {
 export function savedConfig(text: string | null | undefined): Config | null {
   try {
     const c = text ? JSON.parse(text) : null;
-    return c && c.version === 1 && c.hero && c.mode !== "repo" ? (c as Config) : null;
+    return c && (c.hero || Array.isArray(c.cards)) && typeof c.login === "string" && c.mode !== "repo" ? (c as Config) : null;
   } catch {
     return null;
   }
@@ -136,11 +136,16 @@ export function readProfileReadme(md: string): ProfileParts {
 }
 
 export function applyProfileParts(c: Config, x: ProfileParts): Config {
-  return {
-    ...c,
-    hero: { ...c.hero, greeting: x.greeting ?? c.hero.greeting, name: x.name ?? "", subtitle: x.subtitle ?? c.hero.subtitle },
-    about: x.about ? { ...c.about, groups: [{ title: "", items: x.about }] } : c.about,
-    stack: x.stack ? { ...c.stack, groups: [{ title: "", items: x.stack }] } : c.stack,
-    socials: x.socials ? { ...c.socials, items: x.socials } : c.socials,
-  };
+  const put = (card: RepoCard, data: object): RepoCard => ({ ...card, data: { ...card.data, ...data } as RepoCard["data"] });
+  const cards = (c.cards ?? []).map((card) => {
+    if (card.type === "hero") {
+      const h = card.data as Config["hero"];
+      return put(card, { greeting: x.greeting ?? h.greeting, name: x.name ?? "", subtitle: x.subtitle ?? h.subtitle });
+    }
+    if (card.id === "about" && x.about) return put(card, { groups: [{ title: "", items: x.about }] });
+    if (card.id === "stack" && x.stack) return put(card, { groups: [{ title: "", items: x.stack }] });
+    if (card.id === "socials" && x.socials) return put(card, { items: x.socials });
+    return card;
+  });
+  return { ...c, cards };
 }

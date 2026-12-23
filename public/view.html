@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Pictures</title>
+    <style>
+      :root { --bg: #fff8f8; --text: #22191c; --main: #8d4a60; --on-main: #fff; --soft: #f5e4e8; --on-soft: #22191c; --ratio: 1.6; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #191113; --text: #efdfe2; --main: #ffb0c9; --on-main: #541d32; --soft: #31282a; --on-soft: #efdfe2; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; background: var(--bg); color: var(--text); font: 500 16px/1.5 system-ui, sans-serif; }
+      [hidden] { display: none !important; }
+      #stage { position: relative; width: min(100%, 1080px, max(300px, (100vh - 150px) * var(--ratio))); aspect-ratio: var(--ratio); }
+      #card { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 24px; }
+      #press { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border-radius: 24px; background: none; }
+      #words { margin: 0; max-width: 720px; text-align: center; overflow-wrap: anywhere; }
+      #words.quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+      button { min-width: 52px; height: 52px; padding: 0 22px; border: 0; border-radius: 26px; background: var(--main); color: var(--on-main); font: inherit; font-weight: 650; cursor: pointer; transition: border-radius 0.3s; }
+      .arrow { padding: 0; }
+      .arrow:active { border-radius: 14px; }
+      #back { background: var(--soft); color: var(--on-soft); }
+      button:focus-visible { outline: 3px solid var(--main); outline-offset: 3px; }
+      svg { display: block; margin: auto; }
+    </style>
+  </head>
+  <body>
+    <div id="stage" hidden>
+      <iframe id="card" title="" tabindex="-1" sandbox="allow-same-origin"></iframe>
+      <button id="press" type="button"></button>
+    </div>
+    <p id="words" role="status"></p>
+    <div class="actions">
+      <button id="prev" class="arrow" type="button" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
+      <button id="back" type="button"></button>
+      <button id="next" class="arrow" type="button" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg></button>
+    </div>
+    <script>
+      // A README cannot react to a click, so its galleries lead here. After the # stand the name of a gallery and
+      // the README card that holds it. The card is shown as it is, in its own colors, and turned by moving its
+      // clock. Only cards on GitHub are read, and they are shown in a frame that runs no scripts and loads nothing.
+      const ru = (navigator.language || "").startsWith("ru");
+      const words = ru ? { back: "Назад", prev: "Предыдущая картинка", next: "Следующая картинка", wait: "Загрузка…", none: "Не удалось загрузить карточку. Из приватных репозиториев она видна только в самом README." } : { back: "Go back", prev: "Previous picture", next: "Next picture", wait: "Loading…", none: "The card could not be loaded. One from a private repository only shows in its README." };
+      const at = (id) => document.getElementById(id);
+      document.documentElement.lang = ru ? "ru" : "en";
+      at("back").textContent = words.back;
+      at("prev").ariaLabel = words.prev;
+      at("next").ariaLabel = at("press").ariaLabel = words.next;
+      at("words").textContent = words.wait;
+      at("back").onclick = () => (history.length > 1 ? history.back() : window.close());
+      // Another card opened in the same tab only changes what stands after the #.
+      addEventListener("hashchange", () => location.reload());
+
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const CHANGE = 900; // milliseconds a change by hand takes
+
+      const turner = (svg, gallery, facts, names) => {
+        const plays = facts.auto && !calm;
+        const parts = svg.ownerDocument.getAnimations().filter((x) => gallery.contains(x.effect.target));
+        const seek = (time) => {
+          svg.setCurrentTime(time);
+          for (const x of parts) x.currentTime = time * 1000;
+        };
+        const run = (on) => {
+          if (on) svg.unpauseAnimations();
+          else svg.pauseAnimations();
+          for (const x of parts) on ? x.play() : x.pause();
+        };
+        const { step, move, tail, loop, film } = facts;
+        const rest = (n) => n * step + tail; // when picture n has arrived
+        const whole = (time) => ((time % loop) + loop) % loop;
+        let going = null;
+        const land = () => {
+          cancelAnimationFrame(going.frame);
+          seek(whole(going.end));
+          going = null;
+          run(plays);
+        };
+        run(plays);
+        seek(0);
+
+        return (by) => {
+          if (going) land();
+          let from = svg.getCurrentTime();
+          const now = film ? Math.round(from / step) : Math.floor((from + move) / step);
+          let to = rest(now + by);
+          const end = to;
+          // Nothing happens while a picture rests, so a change runs only through the moments that move.
+          if (!film && by > 0) from = Math.max(from, (now + 1) * step - move);
+          if (!film && by < 0) {
+            from = Math.min(from, rest(now));
+            to = now * step - move;
+          }
+          // Before the start of the round comes its end.
+          const lift = Math.min(from, to, end) < 0 ? loop : 0;
+          const shown = (((now + by) % names.length) + names.length) % names.length;
+          at("words").textContent = names[shown] || `${shown + 1} / ${names.length}`;
+          going = { end: end + lift };
+          if (calm) return land();
+          run(false);
+          const start = performance.now();
+          const tick = (time) => {
+            const k = Math.min(1, Math.max(0, (time - start) / CHANGE));
+            const eased = film ? 1 - (1 - k) ** 3 : k;
+            seek(from + lift + (to - from) * eased);
+            if (k < 1) going.frame = requestAnimationFrame(tick);
+            else land();
+          };
+          going.frame = requestAnimationFrame(tick);
+        };
+      };
+
+      const open = async () => {
+        const [uid, name = ""] = location.hash.slice(1).split("&").map(decodeURIComponent);
+        // The preview in the editor hands over a card that is not on GitHub yet.
+        const own = name.startsWith(`blob:${location.origin}/`);
+        if (!own && (!/^[\w.-]+\/[\w.-]+\/HEAD\/[\w./-]+\.svg$/.test(name) || name.includes(".."))) throw new Error("address");
+        const path = matchMedia("(prefers-color-scheme: dark)").matches ? name.replace(/-light\.svg$/, "-dark.svg") : name;
+        const answer = await fetch(own ? name : `https://raw.githubusercontent.com/${path}`, { credentials: own ? "same-origin" : "omit" });
+        if (!answer.ok) throw new Error(String(answer.status));
+        const drawing = new DOMParser().parseFromString(await answer.text(), "image/svg+xml").documentElement;
+        const marked = [...drawing.querySelectorAll("[data-gallery]")].find((x) => x.dataset.gallery === uid);
+        if (drawing.localName !== "svg" || !marked) throw new Error("empty");
+        const facts = JSON.parse(marked.dataset.view);
+        drawing.querySelectorAll("script, foreignObject, a, iframe").forEach((x) => x.remove());
+        // A card without motion waits for a clock that never starts, so it gets one that stands still.
+        drawing.querySelectorAll('[begin="indefinite"]').forEach((x) => x.setAttribute("begin", "0s"));
+
+        for (const [key, from] of [["--bg", "bg"], ["--text", "text"], ["--main", "main"], ["--on-main", "onMain"], ["--soft", "soft"], ["--on-soft", "onSoft"]]) {
+          if (/^#[0-9a-f]{3,8}$/i.test(facts[from])) document.documentElement.style.setProperty(key, facts[from]);
+        }
+        const [, , w, h] = drawing.getAttribute("viewBox").split(" ").map(Number);
+        document.documentElement.style.setProperty("--ratio", String(w / h));
+
+        const frame = at("card");
+        at("stage").hidden = false;
+        await new Promise((done) => {
+          frame.onload = done;
+          frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'"><style>html,body{margin:0;overflow:hidden}svg{display:block;width:100vw;height:100vh}</style>`;
+        });
+        const page = frame.contentDocument;
+        const svg = page.importNode(drawing, true);
+        page.body.replaceChildren(svg);
+
+        const names = [];
+        for (const x of marked.querySelectorAll("image[data-n]")) names[Number(x.dataset.n)] = x.dataset.c || "";
+        const gallery = [...svg.querySelectorAll("[data-gallery]")].find((x) => x.dataset.gallery === uid);
+        const turn = turner(svg, gallery, facts, names);
+        at("words").textContent = names[0];
+        at("words").className = "quiet";
+        at("prev").hidden = at("next").hidden = false;
+        at("next").onclick = at("press").onclick = () => turn(1);
+        at("prev").onclick = () => turn(-1);
+        addEventListener("keydown", (e) => {
+          if (e.key === "ArrowRight") turn(1);
+          if (e.key === "ArrowLeft") turn(-1);
+        });
+        at("next").focus({ preventScroll: true });
+      };
+      open().catch(() => {
+        at("stage").hidden = true;
+        at("words").className = "";
+        at("words").textContent = words.none;
+      });
+    </script>
+  </body>
+</html>

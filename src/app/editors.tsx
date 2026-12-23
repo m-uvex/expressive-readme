@@ -1,13 +1,15 @@
 import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import { useState, type ReactNode } from "react";
-import { projectList, projectView } from "../render/blocks";
-import type { Align, Config, Data, Divider, DividerShape, Repo, SchemeName } from "../render";
-import { TILE_KINDS, TILE_META, type InfoCard, type Shot, type Tile, type TileKind } from "../render";
+import { shape } from "../render/kit";
+import type { Align, Config, Data, Divider, DividerLook, DividerShape, GalleryData, Mode, SchemeName, Shot, TilesData, TreeData } from "../render";
+import { DECOR_PRESETS, decorPreset, MOVING, TILE_META, type Tile, type TileKind, type Todos } from "../render";
+import { CardInspector } from "./forms";
 import type { Dict } from "./i18n";
 import { activePreset, applyPreset, presetsFor } from "./presets";
-import { bouncy, Button, Field, FieldList, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch, useKeys } from "./ui";
+import { TagInput, useWords } from "./tags";
+import { bouncy, Button, Field, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch, useKeys } from "./ui";
 
-export type SheetId = "hero" | "about" | "stack" | "projects" | "stats" | "streak" | "socials" | "buttons" | "overview" | "contrib" | "heatmap" | "repostats" | "features" | "screenshots" | "install" | "build" | "usage" | "shortcuts" | "architecture" | "languages" | "contributing" | "license" | "style" | `divider-${string}`;
+export type SheetId = "style" | `card:${string}`;
 
 interface Props {
   c: Config;
@@ -35,8 +37,7 @@ async function toAvatar(file: File): Promise<string> {
 }
 
 // The picture, its mask and the shape behind it are chosen one by one.
-function AvatarSection({ c, up, t }: { c: Config; up: (v: Partial<Config["hero"]>) => void; t: Dict }) {
-  const h = c.hero;
+function AvatarSection({ h, up, t }: { h: Config["hero"]; up: (v: Partial<Config["hero"]>) => void; t: Dict }) {
   const source = h.avatarSource ?? "github";
   const motion = h.avatarMotion ?? "halo";
   return (
@@ -75,10 +76,37 @@ function AvatarSection({ c, up, t }: { c: Config; up: (v: Partial<Config["hero"]
   );
 }
 
-// Hero
-function Hero({ c, set, t }: Props) {
-  const h = c.hero;
-  const up = (v: Partial<Config["hero"]>) => set((c) => ({ ...c, hero: { ...c.hero, ...v } }));
+// The shapes behind the header, picked as a whole.
+const TONE_CLASS = { primaryContainer: "tone-a", secondaryContainer: "tone-b", tertiaryContainer: "tone-c", primary: "tone-d" } as const;
+
+function DecorPicker({ h, up, t }: { h: Config["hero"]; up: (v: Partial<Config["hero"]>) => void; t: Dict }) {
+  const words = useWords();
+  const on = decorPreset(h.decor);
+  const options = [...DECOR_PRESETS.map((x) => ({ id: x.id, name: words(x.name), items: x.items })), ...(on === null ? [{ id: "own", name: t.decorOwn, items: h.decor! }] : [])];
+  return (
+    <Section title={t.decor}>
+      <div className="decors" role="radiogroup" aria-label={t.decor}>
+        {options.map((x) => {
+          const picked = x.id === (on ?? "own");
+          return (
+            <button key={x.id} type="button" role="radio" aria-checked={picked} className={`decor-opt${picked ? " on" : ""}`} onClick={() => up({ decor: x.items })}>
+              <svg viewBox="0 0 840 300" aria-hidden="true">
+                <circle className="decor-face" cx="150" cy="150" r="86" />
+                <rect className="decor-words" x="290" y="104" width="250" height="40" rx="20" />
+                <rect className="decor-words" x="290" y="170" width="160" height="24" rx="12" />
+                {x.items.map((d, n) => <path key={n} className={TONE_CLASS[d.tone ?? "primaryContainer"]} opacity={d.opacity} d={shape(d.shape, d.x, d.y, d.size)} />)}
+              </svg>
+              <span>{x.name}</span>
+            </button>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+// Hero, shared by the profile block and the repository header card.
+export function HeroBody({ h, c, up, t }: { h: Config["hero"]; c: Config; up: (v: Partial<Config["hero"]>) => void; t: Dict }) {
   return (
     <>
       <Section title={t.secText}>
@@ -87,238 +115,15 @@ function Hero({ c, set, t }: Props) {
         <Field label={t.subtitle} value={h.subtitle} onChange={(subtitle) => up({ subtitle })} multiline maxLength={140} />
         <Switch label={t.typing} value={h.typing} onChange={(typing) => up({ typing })} />
       </Section>
-      <AvatarSection c={c} up={up} t={t} />
+      <AvatarSection h={h} up={up} t={t} />
       <Section title={t.chips}>
         <ItemList items={h.chips} onChange={(chips) => up({ chips })} t={t} max={4} fresh={{ icon: "star", label: "New" }} />
       </Section>
-    </>
-  );
-}
-
-// About
-function Groups({ id, c, set, t }: Props & { id: "about" | "features" }) {
-  const groups = c[id].groups;
-  const up = (v: Partial<Config["about"]>) => set((c) => ({ ...c, [id]: { ...c[id], ...v, ...(id === "about" ? { items: undefined } : {}) } }));
-  const upGroup = (i: number, v: Partial<Config["about"]["groups"][number]>) => up({ groups: groups.map((g, j) => (j === i ? { ...g, ...v } : g)) });
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={c[id].title} onChange={(title) => up({ title })} maxLength={40} />
-      </Section>
-      <AnimatePresence initial={false}>
-        {groups.map((g, i) => (
-          <motion.div key={i} className="group-card" layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={spring}>
-            <div className="group-head">
-              <Field value={g.title} placeholder={t.categoryPlaceholder} onChange={(title) => upGroup(i, { title })} maxLength={24} />
-              <IconButton icon="delete" title={t.remove} onClick={() => up({ groups: groups.filter((_, j) => j !== i) })} />
-            </div>
-            <ItemList items={g.items} onChange={(items) => upGroup(i, { items })} t={t} max={8} fresh={{ icon: "favorite", label: "" }} />
-          </motion.div>
-        ))}
-      </AnimatePresence>
-      {groups.length < 5 && (
-        <Button kind="outlined" icon="add" onClick={() => up({ groups: [...groups, { title: "", items: [] }] })}>
-          {t.addCategory}
-        </Button>
-      )}
-    </>
-  );
-}
-
-// Stack
-function Stack({ c, set, t }: Props) {
-  const groups = c.stack.groups;
-  const up = (v: Partial<Config["stack"]>) => set((c) => ({ ...c, stack: { ...c.stack, ...v } }));
-  const upGroup = (i: number, v: Partial<Config["stack"]["groups"][number]>) => up({ groups: groups.map((g, j) => (j === i ? { ...g, ...v } : g)) });
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={c.stack.title} onChange={(title) => up({ title })} maxLength={40} />
-      </Section>
-      <AnimatePresence initial={false}>
-        {groups.map((g, i) => (
-          <motion.div key={i} className="group-card" layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={spring}>
-            <div className="group-head">
-              <Field value={g.title} placeholder={t.groupTitle} onChange={(title) => upGroup(i, { title })} maxLength={24} />
-              <IconButton icon="delete" title={t.remove} onClick={() => up({ groups: groups.filter((_, j) => j !== i) })} />
-            </div>
-            <ItemList items={g.items} onChange={(items) => upGroup(i, { items })} t={t} max={14} prefer="brands" fresh={{ icon: "brand:github", label: "" }} />
-          </motion.div>
-        ))}
-      </AnimatePresence>
-      {groups.length < 5 && (
-        <Button kind="outlined" icon="add" onClick={() => up({ groups: [...groups, { title: "", items: [] }] })}>
-          {t.addGroup}
-        </Button>
-      )}
-    </>
-  );
-}
-
-// Git URL → https page URL and repo name. Accepts https, ssh and scp-style (git@host:owner/repo).
-export function parseRepoUrl(raw: string): { url: string; name: string } | null {
-  let s = raw.trim();
-  if (!s) return null;
-  const scp = /^[\w.-]+@([\w.-]+):(.+)$/.exec(s);
-  if (scp) s = `https://${scp[1]}/${scp[2]}`;
-  else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `https://${s}`;
-  let u: URL;
-  try {
-    u = new URL(s);
-  } catch {
-    return null;
-  }
-  const proto = ["http:", "https:", "ssh:", "git:", "git+ssh:"].includes(u.protocol) ? u.protocol : "";
-  if (!proto) return null;
-  const path = u.pathname.replace(/\/+$/, "").replace(/\.git$/, "");
-  const name = path.split("/").filter(Boolean).pop();
-  if (!name || !u.hostname) return null;
-  const scheme = proto === "http:" ? "http:" : "https:";
-  const host = scheme === "https:" && proto !== "http:" ? u.hostname : u.host; // ssh ports do not carry over to web
-  return { url: `${scheme}//${host}${path}`, name };
-}
-
-function Projects({ c, set, t, d }: Props) {
-  const pr = c.projects;
-  const up = (v: Partial<Config["projects"]>) => set((c) => ({ ...c, projects: { ...c.projects, ...v } }));
-  const [open, setOpen] = useState<string | null>(null);
-  const [url, setUrl] = useState("");
-  const [bad, setBad] = useState("");
-  const list = projectList(c, d);
-  const custom = pr.custom ?? [];
-  const pool = [...d.all.map((r) => r.name), ...custom.map((r) => r.name)];
-  const toggle = (name: string) => {
-    const has = pr.repos.includes(name);
-    if (!has && pr.repos.length >= 6) return;
-    up({ repos: has ? pr.repos.filter((r) => r !== name) : [...pr.repos, name] });
-  };
-  const addCustom = () => {
-    const parsed = parseRepoUrl(url);
-    if (!parsed) return setBad(t.customBad);
-    if (pool.includes(parsed.name)) return setBad(t.customExists);
-    setBad("");
-    setUrl("");
-    const base = pr.source === "manual" ? pr.repos : list.map((r) => r.name);
-    up({
-      source: "manual",
-      custom: [...custom, { name: parsed.name, url: parsed.url, text: "", language: "" }],
-      repos: base.length < 6 ? [...base, parsed.name] : base,
-    });
-  };
-  const removeCustom = (name: string) => {
-    const { [name]: _gone, ...overrides } = pr.overrides;
-    up({ custom: custom.filter((r) => r.name !== name), repos: pr.repos.filter((r) => r !== name), overrides });
-  };
-  return (
-    <>
-      <Section title={t.source}>
-        <Segmented
-          value={pr.source}
-          onChange={(source) => up({ source, repos: source === "manual" && !pr.repos.length ? d.pins.map((r) => r.name) : pr.repos })}
-          options={[["pinned", t.pinned], ["manual", t.manual]]}
-        />
-        {pr.source === "pinned" && <p className="note">{t.pinnedNote}</p>}
-      </Section>
-      {pr.source === "manual" && (
-        <Section title={t.pickRepos}>
-          {pool.length ? (
-            <div className="chips-wrap">
-              {pool.map((name) => {
-                const n = pr.repos.indexOf(name);
-                return (
-                  <motion.button key={name} type="button" layout className={`filter-chip${n >= 0 ? " on" : ""}`} onClick={() => toggle(name)} whileTap={{ scale: 0.92 }} transition={bouncy}>
-                    {n >= 0 && <span className="chip-num">{n + 1}</span>}
-                    {name}
-                  </motion.button>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="note">{t.noRepos}</p>
-          )}
-        </Section>
-      )}
-      <Section title={t.blocks.projects}>
-        <p className="note">{t.reorderNote}</p>
-        <Reorder.Group
-          axis="y"
-          as="div"
-          className="repo-list"
-          values={list.map((r) => r.name)}
-          onReorder={(repos: string[]) => up({ source: "manual", repos })}
-        >
-          {list.map((r, i) => (
-            <RepoRow key={r.name} repo={r} index={i} c={c} t={t} open={open === r.name} onToggle={() => setOpen(open === r.name ? null : r.name)} up={up} onRemoveCustom={() => removeCustom(r.name)} />
-          ))}
-        </Reorder.Group>
-      </Section>
-      <Section title={t.customTitle}>
-        <div className="inline">
-          <input
-            className="row-input"
-            value={url}
-            placeholder={t.customPlaceholder}
-            onChange={(e) => {
-              setUrl(e.target.value);
-              setBad("");
-            }}
-            onKeyDown={(e) => e.key === "Enter" && addCustom()}
-            spellCheck={false}
-            autoCapitalize="off"
-            aria-label={t.customUrl}
-          />
-          <Button kind="tonal" icon="add" onClick={addCustom} disabled={!url.trim()}>{t.add}</Button>
-        </div>
-        {bad && <p className="note" style={{ color: "var(--error)" }}>{bad}</p>}
-        <p className="note">{t.customNote}</p>
-      </Section>
-      <Section title={t.secText}>
-        <Field label={t.emptyText} value={pr.empty} onChange={(empty) => up({ empty })} maxLength={60} />
-        <Field label={t.forkLabel} value={pr.fork} onChange={(fork) => up({ fork })} maxLength={12} />
+      <DecorPicker h={h} up={up} t={t} />
+      <Section title={t.link}>
+        <Field label={t.lookLink} value={h.url ?? ""} placeholder={c.mode === "repo" ? "{{homepage}}" : "https://"} onChange={(url) => up({ url: url || undefined })} />
       </Section>
     </>
-  );
-}
-
-function RepoRow({ repo: r, index, c, t, open, onToggle, up, onRemoveCustom }: { repo: Repo; index: number; c: Config; t: Dict; open: boolean; onToggle: () => void; up: (v: Partial<Config["projects"]>) => void; onRemoveCustom: () => void }) {
-  const controls = useDragControls();
-  const pr = c.projects;
-  const o = pr.overrides[r.name] ?? {};
-  const v = projectView(c, r, index);
-  const setO = (x: Partial<typeof o>) => up({ overrides: { ...pr.overrides, [r.name]: { ...o, ...x } } });
-  const cust = (pr.custom ?? []).find((x) => x.name === r.name);
-  const setC = (x: Partial<NonNullable<typeof cust>>) => up({ custom: (pr.custom ?? []).map((y) => (y.name === r.name ? { ...y, ...x } : y)) });
-  return (
-    <Reorder.Item value={r.name} as="div" className={`repo${open ? " open" : ""}`} dragListener={false} dragControls={controls} transition={spring} whileDrag={{ scale: 1.03, zIndex: 5 }}>
-      <div className="repo-head">
-        <span className="grip" onPointerDown={(e) => controls.start(e)} title={t.move}>
-          <Glyph name="drag_indicator" size={20} />
-        </span>
-        <button type="button" className="repo-open" onClick={onToggle}>
-          <span className="repo-icon"><Glyph name={v.icon} size={20} /></span>
-          <span className="repo-name">{r.name}</span>
-          <motion.span animate={{ rotate: open ? 180 : 0 }} transition={bouncy} className="repo-chev">
-            <Glyph name="keyboard_arrow_down" size={22} />
-          </motion.span>
-        </button>
-      </div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div className="repo-body" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring}>
-            <Field label={t.description} value={o.text ?? ""} placeholder={r.text || c.projects.empty} onChange={(text) => setO({ text })} multiline maxLength={120} />
-            {cust && <Field label={t.customLang} value={cust.language} placeholder={t.customLangPlaceholder} onChange={(language) => setC({ language })} maxLength={24} />}
-            <div className="inline">
-              <span className="field-label">{t.icon}</span>
-              <IconSelect value={o.icon} onChange={(icon) => setO({ icon })} t={t} />
-              {o.icon && <Button kind="text" onClick={() => setO({ icon: undefined })}>{t.auto}</Button>}
-            </div>
-            <span className="field-label">{t.shape}</span>
-            <ShapePicker value={o.shape} onChange={(shape) => setO({ shape })} allowAuto autoLabel={t.auto} />
-            {cust && <Button kind="text" icon="delete" onClick={onRemoveCustom}>{t.customRemove}</Button>}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </Reorder.Item>
   );
 }
 
@@ -358,7 +163,7 @@ function ListCard({ id, icon, name, onName, placeholder, maxLength, extra, onRem
           <Glyph name="drag_indicator" size={20} />
         </span>
         {icon}
-        <input className="row-input" value={name} placeholder={placeholder} maxLength={maxLength} onChange={(e) => onName(e.target.value)} />
+        <TagInput className="row-input" value={name} placeholder={placeholder} label={placeholder} maxLength={maxLength} onChange={onName} />
         {extra}
         <IconButton icon="close" title={t.remove} onClick={onRemove} />
       </div>
@@ -388,6 +193,12 @@ function TileRow({ id, tile, kinds, onChange, onRemove, t }: { id: string; tile:
         )}
       </AnimatePresence>
       {tile.kind === "custom" && <Field label={t.value} value={tile.value ?? ""} placeholder={t.valuePlaceholder} maxLength={20} onChange={(value) => onChange({ ...tile, value })} />}
+      {open && (
+        <div className="tile-more">
+          <Field label={t.unit} value={tile.unit ?? ""} onChange={(unit) => onChange({ ...tile, unit: unit || undefined })} />
+          <Field label={t.link} value={tile.url ?? ""} placeholder={t.auto} onChange={(url) => onChange({ ...tile, url: url || undefined })} />
+        </div>
+      )}
     </ListCard>
   );
 }
@@ -422,241 +233,9 @@ function Tiles({ tiles, onChange, t, kinds, max = 8 }: { tiles: Tile[]; onChange
   );
 }
 
-// Stats
-function Stats({ c, set, t }: Props) {
-  const s = c.stats;
-  const up = (v: Partial<Config["stats"]>) => set((c) => ({ ...c, stats: { ...c.stats, ...v } }));
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
-      </Section>
-      <Tiles tiles={s.tiles} onChange={(tiles) => up({ tiles })} t={t} kinds={PROFILE_KINDS} max={6} />
-      <Section title={t.secOptions}>
-        <Switch label={t.showCalendar} value={s.showCalendar} onChange={(showCalendar) => up({ showCalendar })} />
-        {s.showCalendar && <Field label={t.calendar} value={s.calendar} onChange={(calendar) => up({ calendar })} maxLength={30} />}
-        {s.showCalendar && <Field label={t.weekdays} value={s.weekdays} onChange={(weekdays) => up({ weekdays })} maxLength={7} />}
-        <Switch label={t.showLanguages} value={s.showLanguages} onChange={(showLanguages) => up({ showLanguages })} />
-        {s.showLanguages && <Field label={t.languagesLabel} value={s.languages} onChange={(languages) => up({ languages })} maxLength={60} />}
-      </Section>
-    </>
-  );
-}
-
-// Streak
-function Streak({ c, set, t }: Props) {
-  const s = c.streak;
-  const up = (v: Partial<Config["streak"]>) => set((c) => ({ ...c, streak: { ...c.streak, ...v } }));
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
-        <Field label={t.unit} value={s.days} onChange={(days) => up({ days })} maxLength={10} />
-      </Section>
-      <Tiles tiles={s.tiles} onChange={(tiles) => up({ tiles })} t={t} kinds={PROFILE_KINDS} max={3} />
-    </>
-  );
-}
-
-// Socials
-function Socials({ c, set, t }: Props) {
-  const st = c.socials;
-  const items = st.items.map((s) => ({ icon: s.icon, label: s.url }));
-  const up = (v: Partial<Config["socials"]>) => set((c) => ({ ...c, socials: { ...c.socials, ...v } }));
-  return (
-    <>
-    <Section title={t.socialView}>
-      <Segmented value={st.variant} onChange={(variant) => up({ variant })} options={[["icon", t.socialIcons], ["chip", t.socialChips]]} />
-      <Switch label={t.cardBg} value={!!st.card} onChange={(card) => up({ card })} />
-      <div className="chips-wrap">
-        {(Object.keys(t.socialFills) as Config["socials"]["fill"][]).map((f) => (
-          <motion.button key={f} type="button" layout className={`filter-chip${st.fill === f ? " on" : ""}`} onClick={() => up({ fill: f })} whileTap={{ scale: 0.92 }} transition={bouncy}>
-            {st.fill === f && <Glyph name="check" size={18} />}
-            {t.socialFills[f]}
-          </motion.button>
-        ))}
-      </div>
-    </Section>
-    <Section title={t.shape}>
-      {st.variant === "icon" ? (
-        <ShapePicker value={st.shape} onChange={(shape) => up({ shape })} allowAuto autoLabel={t.mix} />
-      ) : (
-        <Segmented value={st.shape === "soft" ? "soft" : "pill"} onChange={(v) => up({ shape: v === "soft" ? "soft" : undefined })} options={[["pill", t.rounded], ["soft", t.squarish]]} />
-      )}
-    </Section>
-    <Section title={t.socialUrl}>
-      <ItemList
-        items={items}
-        onChange={(v) => up({ items: v.map((i) => ({ icon: i.icon, url: i.label })) })}
-        t={t}
-        max={8}
-        prefer="brands"
-        fresh={{ icon: "brand:github", label: "https://" }}
-      />
-    </Section>
-    </>
-  );
-}
-
-// Buttons
-function Buttons({ c, set, t }: Props) {
-  const items = c.buttons.items;
-  const up = (next: typeof items) => set((c) => ({ ...c, buttons: { ...c.buttons, items: next } }));
-  return (
-    <>
-      <AnimatePresence initial={false}>
-        {items.map((b, i) => {
-          const setB = (v: Partial<typeof b>) => up(items.map((x, j) => (j === i ? { ...x, ...v } : x)));
-          return (
-            <motion.div key={i} className="group-card" layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={spring}>
-              <div className="group-head">
-                <IconSelect value={b.icon} onChange={(icon) => setB({ icon })} t={t} />
-                <Field value={b.label} placeholder={t.label} onChange={(label) => setB({ label })} maxLength={28} />
-                <IconButton icon="delete" title={t.remove} onClick={() => up(items.filter((_, j) => j !== i))} />
-              </div>
-              <Field label={t.link} value={b.url} placeholder={t.linkPlaceholder} onChange={(url) => setB({ url })} />
-              <Segmented value={b.style} onChange={(style) => setB({ style })} options={[["filled", t.filled], ["tonal", t.tonal]]} />
-            </motion.div>
-          );
-        })}
-      </AnimatePresence>
-      {items.length < 4 && (
-        <Button kind="outlined" icon="add" onClick={() => up([...items, { icon: "link", label: "Link", url: "https://", style: "tonal" }])}>
-          {t.add}
-        </Button>
-      )}
-      <Section title={t.secOptions}>
-        <Switch label={t.cardBg} value={!!c.buttons.card} onChange={(card) => set((c) => ({ ...c, buttons: { ...c.buttons, card } }))} />
-      </Section>
-    </>
-  );
-}
-
-// Activity cards: what each one shows and how much of it.
-// When a range changes, the number in the caption follows it.
-function recap(caption: string, from: number, to: number) {
-  return caption.replace(new RegExp(`\\b${from}\\b`), String(to));
-}
-
-function Range({ label, value, options, onChange }: { label: string; value: number; options: number[]; onChange: (v: number) => void }) {
-  return (
-    <Section title={label}>
-      <Segmented value={String(value)} onChange={(v) => onChange(Number(v))} options={options.map((n) => [String(n), String(n)] as [string, string])} />
-    </Section>
-  );
-}
-
-function CardText({ id, c, set, t }: Props & { id: "overview" | "contrib" | "heatmap" }) {
-  if (id === "overview") {
-    const v = c.overview;
-    const up = (x: Partial<typeof v>) => set((c) => ({ ...c, overview: { ...c.overview, ...x } }));
-    return (
-      <>
-        <Section title={t.secText}>
-          <Field label={t.title} value={v.title} onChange={(title) => up({ title })} maxLength={40} />
-        </Section>
-        <Tiles tiles={v.tiles} onChange={(tiles) => up({ tiles })} t={t} kinds={PROFILE_KINDS} max={4} />
-        <Section title={t.secOptions}>
-          <Switch label={t.showStrip} value={v.showStrip} onChange={(showStrip) => up({ showStrip })} />
-          {v.showStrip && <Field label={t.caption} value={v.caption} onChange={(caption) => up({ caption })} maxLength={40} />}
-        </Section>
-        {v.showStrip && <Range label={t.rangeDays} value={v.days} options={[14, 30, 60, 90]} onChange={(days) => up({ days, caption: recap(v.caption, v.days, days) })} />}
-      </>
-    );
-  }
-  if (id === "contrib") {
-    const v = c.contrib;
-    const up = (x: Partial<typeof v>) => set((c) => ({ ...c, contrib: { ...c.contrib, ...x } }));
-    return (
-      <>
-        <Section title={t.secText}>
-          <Field label={t.title} value={v.title} onChange={(title) => up({ title })} maxLength={40} />
-          <Field label={t.caption} value={v.caption} onChange={(caption) => up({ caption })} maxLength={40} />
-        </Section>
-        <Range label={t.rangeMonths} value={v.months} options={[3, 6, 9, 12]} onChange={(months) => up({ months, caption: recap(v.caption, v.months, months) })} />
-        <Section title={t.secOptions}>
-          <Switch label={t.showValues} value={v.values} onChange={(values) => up({ values })} />
-        </Section>
-      </>
-    );
-  }
-  const v = c.heatmap;
-  const up = (x: Partial<typeof v>) => set((c) => ({ ...c, heatmap: { ...c.heatmap, ...x } }));
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={v.title} onChange={(title) => up({ title })} maxLength={40} />
-        <Field label={t.caption} value={v.caption} onChange={(caption) => up({ caption })} maxLength={40} />
-      </Section>
-      <Range label={t.rangeWeeks} value={v.weeks} options={[13, 26, 39, 52]} onChange={(weeks) => up({ weeks, caption: recap(v.caption, v.weeks, weeks) })} />
-      <Section title={t.cellShape}>
-        <Segmented value={v.cell} onChange={(cell) => up({ cell })} options={[["square", t.cellSquare], ["round", t.cellRound], ["dot", t.cellDot]]} />
-        <Switch label={t.showLegend} value={v.legend} onChange={(legend) => up({ legend })} />
-      </Section>
-    </>
-  );
-}
-
 // Divider
-const DIVIDER_SHAPES: DividerShape[] = ["line", "dashed", "dotted", "wave", "zigzag"];
+const DIVIDER_SHAPES: DividerShape[] = ["wave", "line", "fade", "dashed", "dotted", "zigzag", "shapes"];
 const ALIGNS: Align[] = ["left", "center", "right"];
-
-function DividerEditor({ id, c, set, t, onRemove }: Props & { id: string; onRemove: () => void }) {
-  const dv = c.dividers.find((x) => `divider-${x.id}` === id);
-  if (!dv) return null;
-  const up = (x: Partial<Divider>) => set((c) => ({ ...c, dividers: c.dividers.map((d) => (d.id === dv.id ? { ...d, ...x } : d)) }));
-  return (
-    <>
-      <Section title={t.dividerShape}>
-        <div className="chips-wrap">
-          {DIVIDER_SHAPES.map((s) => (
-            <motion.button key={s} type="button" layout className={`filter-chip${dv.shape === s ? " on" : ""}`} onClick={() => up({ shape: s })} whileTap={{ scale: 0.92 }} transition={bouncy}>
-              {dv.shape === s && <Glyph name="check" size={18} />}
-              {t.dividerShapes[s]}
-            </motion.button>
-          ))}
-        </div>
-      </Section>
-      <Section title={t.align}>
-        <Segmented value={dv.align} onChange={(align) => up({ align })} options={ALIGNS.map((a) => [a, t.aligns[a]] as [Align, string])} />
-      </Section>
-      <Section title={t.secLabel}>
-        <Field label={t.dividerText} value={dv.text} placeholder={t.dividerTextPlaceholder} onChange={(text) => up({ text })} maxLength={30} />
-        <div className="inline">
-          <span className="field-label">{t.dividerIcon}</span>
-          <IconSelect value={dv.icon || undefined} onChange={(icon) => up({ icon })} t={t} empty="–" />
-          {dv.icon && <Button kind="text" onClick={() => up({ icon: "" })}>{t.remove}</Button>}
-        </div>
-      </Section>
-      <Button kind="text" icon="delete" onClick={onRemove}>{t.removeDivider}</Button>
-    </>
-  );
-}
-
-// Repository stats: the title and the labels under each figure
-function RepoStats({ c, set, t }: Props) {
-  const s = c.repostats;
-  const up = (v: Partial<Config["repostats"]>) => set((c) => ({ ...c, repostats: { ...c.repostats, ...v } }));
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
-      </Section>
-      <Tiles tiles={s.tiles} onChange={(tiles) => up({ tiles })} t={t} kinds={REPO_KINDS} max={8} />
-      <Section title={t.secOptions}>
-        <Field label={t.statNoRelease} value={s.noRelease} onChange={(noRelease) => up({ noRelease })} maxLength={24} />
-        <Switch label={t.showBuild} value={s.showBuild} onChange={(showBuild) => up({ showBuild })} />
-        <Switch label={t.showDate} value={s.showDate} onChange={(showDate) => up({ showDate })} />
-        <Switch label={t.showTopics} value={s.showTopics} onChange={(showTopics) => up({ showTopics })} />
-      </Section>
-      {s.showBuild && <Section title={t.statLabels}>
-        <Field label={t.statPassing} value={s.passing} onChange={(passing) => up({ passing })} maxLength={30} />
-        <Field label={t.statFailing} value={s.failing} onChange={(failing) => up({ failing })} maxLength={30} />
-        <Field label={t.statRunning} value={s.running} onChange={(running) => up({ running })} maxLength={30} />
-      </Section>}
-    </>
-  );
-}
 
 // Screenshots. Pictures are shrunk and kept inside the setup, since a README image cannot load other files.
 const readData = (file: Blob) =>
@@ -692,198 +271,6 @@ async function toShot(file: File): Promise<Shot> {
   } finally {
     URL.revokeObjectURL(url);
   }
-}
-
-function Screenshots({ c, set, t }: Props) {
-  const s = c.screenshots;
-  const up = (v: Partial<Config["screenshots"]>) => set((c) => ({ ...c, screenshots: { ...c.screenshots, ...v } }));
-  const keys = useKeys(s.items.length);
-  const byKey = new Map(keys.current.map((k, i) => [k, s.items[i]]));
-  const reorder = (next: string[]) => {
-    keys.current = next;
-    up({ items: next.map((k) => byKey.get(k)!) });
-  };
-  const change = (i: number, v: Shot) => up({ items: s.items.map((x, j) => (j === i ? v : x)) });
-  const add = async (files: File[]) => {
-    for (const file of files) {
-      const shot = await toShot(file).catch(() => null);
-      if (shot) set((c) => (c.screenshots.items.length >= 8 ? c : { ...c, screenshots: { ...c.screenshots, items: [...c.screenshots.items, shot] } }));
-    }
-  };
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
-        <Field label={t.caption} value={s.caption} onChange={(caption) => up({ caption })} maxLength={120} />
-      </Section>
-      <Section title={t.layout}>
-        <Segmented value={s.layout} onChange={(layout) => up({ layout })} options={[["carousel", t.carousel], ["grid", t.grid]]} />
-      </Section>
-      <Section title={t.pictures}>
-        <div className="item-list">
-          <Reorder.Group axis="y" values={keys.current} onReorder={reorder} as="div" className="rows">
-            <AnimatePresence initial={false}>
-              {keys.current.map((k, i) => {
-                const shot = s.items[i];
-                return (
-                  <ListCard key={k} id={k} t={t} name={shot.caption} placeholder={t.caption} maxLength={40} onName={(caption) => change(i, { ...shot, caption })}
-                    onRemove={() => { keys.current = keys.current.filter((x) => x !== k); up({ items: s.items.filter((_, j) => j !== i) }); }}
-                    icon={<img className="shot-thumb" src={shot.image} alt="" draggable={false} />}
-                  >
-                  </ListCard>
-                );
-              })}
-            </AnimatePresence>
-          </Reorder.Group>
-          {s.items.length < 8 && (
-            <label className="from-avatar file">
-              <Glyph name="add_photo_alternate" size={22} />
-              {t.addShot}
-              <input type="file" accept="image/*" multiple onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-            </label>
-          )}
-        </div>
-      </Section>
-    </>
-  );
-}
-
-// Installation, build and usage: a title, a caption and a list of commands
-function CodeCard({ id, c, set, t }: Props & { id: "install" | "build" | "usage" }) {
-  const v = c[id];
-  const up = (x: Partial<typeof v>) => set((c) => ({ ...c, [id]: { ...c[id], ...x } }));
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={v.title} onChange={(title) => up({ title })} maxLength={40} />
-        <Field label={t.caption} value={v.caption} onChange={(caption) => up({ caption })} multiline maxLength={140} />
-      </Section>
-      <Section title={t.commands}>
-        <p className="note">{t.commandsNote}</p>
-        <FieldList
-          items={v.lines}
-          onChange={(lines) => up({ lines })}
-          t={t}
-          max={10}
-          fresh=""
-          fields={[{ get: (x) => x, set: (_, s) => s, placeholder: t.commandsPlaceholder, mono: true }]}
-        />
-      </Section>
-    </>
-  );
-}
-
-function Shortcuts({ c, set, t }: Props) {
-  const s = c.shortcuts;
-  const up = (v: Partial<Config["shortcuts"]>) => set((c) => ({ ...c, shortcuts: { ...c.shortcuts, ...v } }));
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
-      </Section>
-      <Section title={t.blocks.shortcuts}>
-        <p className="note">{t.shortcutsNote}</p>
-        <FieldList
-          items={s.items}
-          onChange={(items) => up({ items })}
-          t={t}
-          max={8}
-          fresh={{ keys: "", label: "" }}
-          fields={[
-            { get: (x) => x.keys, set: (x, keys) => ({ ...x, keys }), placeholder: t.keysPlaceholder, narrow: true },
-            { get: (x) => x.label, set: (x, label) => ({ ...x, label }), placeholder: t.actionPlaceholder },
-          ]}
-        />
-      </Section>
-    </>
-  );
-}
-
-function Architecture({ c, set, t }: Props) {
-  const a = c.architecture;
-  const up = (v: Partial<Config["architecture"]>) => set((c) => ({ ...c, architecture: { ...c.architecture, ...v } }));
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={a.title} onChange={(title) => up({ title })} maxLength={40} />
-      </Section>
-      <Section title={t.tree}>
-        <label className="field tree-field">
-          <textarea value={a.tree} rows={Math.min(16, Math.max(8, a.tree.split("\n").length + 1))} placeholder={t.treePlaceholder} spellCheck={false} maxLength={2000} onChange={(e) => up({ tree: e.target.value })} />
-        </label>
-        <p className="note">{t.treeNote}</p>
-      </Section>
-    </>
-  );
-}
-
-function Languages({ c, set, t }: Props) {
-  return (
-    <Section title={t.secText}>
-      <Field label={t.title} value={c.languages.title} onChange={(title) => set((c) => ({ ...c, languages: { ...c.languages, title } }))} maxLength={40} />
-      <p className="note">{t.languagesNote}</p>
-    </Section>
-  );
-}
-
-function CardRow({ id, card, onChange, onRemove, t }: { id: string; card: InfoCard; onChange: (v: InfoCard) => void; onRemove: () => void; t: Dict }) {
-  return (
-    <ListCard id={id} t={t} name={card.title} placeholder={t.cardTitle} maxLength={30} onName={(title) => onChange({ ...card, title })} onRemove={onRemove}
-      icon={<IconSelect value={card.icon} onChange={(icon) => onChange({ ...card, icon })} t={t} />}
-    >
-      <Field value={card.text} placeholder={t.cardText} multiline rows={4} maxLength={220} onChange={(text) => onChange({ ...card, text })} />
-    </ListCard>
-  );
-}
-
-function Contributing({ c, set, t }: Props) {
-  const s = c.contributing;
-  const cards = s.cards;
-  const up = (v: Partial<Config["contributing"]>) => set((c) => ({ ...c, contributing: { ...c.contributing, ...v } }));
-  const keys = useKeys(cards.length);
-  const byKey = new Map(keys.current.map((k, i) => [k, cards[i]]));
-  const reorder = (next: string[]) => {
-    keys.current = next;
-    up({ cards: next.map((k) => byKey.get(k)!) });
-  };
-  return (
-    <>
-      <Section title={t.secText}>
-        <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
-      </Section>
-      <Section title={t.secCards}>
-        <div className="item-list">
-          <Reorder.Group axis="y" values={keys.current} onReorder={reorder} as="div" className="rows">
-            <AnimatePresence initial={false}>
-              {keys.current.map((k, i) => (
-                <CardRow key={k} id={k} card={cards[i]} t={t}
-                  onChange={(v) => up({ cards: cards.map((x, j) => (j === i ? v : x)) })}
-                  onRemove={() => { keys.current = keys.current.filter((x) => x !== k); up({ cards: cards.filter((_, j) => j !== i) }); }}
-                />
-              ))}
-            </AnimatePresence>
-          </Reorder.Group>
-          {cards.length < 6 && (
-            <Button kind="tonal" icon="add" onClick={() => up({ cards: [...cards, { icon: "star", title: "", text: "" }] })}>
-              {t.addCard}
-            </Button>
-          )}
-        </div>
-      </Section>
-    </>
-  );
-}
-
-function License({ c, set, t }: Props) {
-  const s = c.license;
-  const up = (v: Partial<Config["license"]>) => set((c) => ({ ...c, license: { ...c.license, ...v } }));
-  return (
-    <Section title={t.secText}>
-      <Field label={t.title} value={s.title} onChange={(title) => up({ title })} maxLength={40} />
-      <Field label={t.licenseName} value={s.name} onChange={(name) => up({ name })} maxLength={40} />
-      <Field label={t.licenseText} value={s.text} onChange={(text) => up({ text })} multiline maxLength={160} />
-    </Section>
-  );
 }
 
 // Style
@@ -952,24 +339,267 @@ function Style({ c, set, t, avatarSeed, onReset, onImage }: Props & { avatarSeed
   );
 }
 
-export function SheetBody({ id, onRemoveDivider, ...p }: Props & { id: SheetId; avatarSeed: string | null; onReset: () => void; onImage: (f: File) => void; onRemoveDivider: () => void }) {
-  if (id.startsWith("divider-")) return <DividerEditor id={id} onRemove={onRemoveDivider} {...p} />;
-  if (id === "hero") return <Hero {...p} />;
-  if (id === "about" || id === "features") return <Groups id={id} {...p} />;
-  if (id === "stack") return <Stack {...p} />;
-  if (id === "projects") return <Projects {...p} />;
-  if (id === "stats") return <Stats {...p} />;
-  if (id === "buttons") return <Buttons {...p} />;
-  if (id === "overview" || id === "contrib" || id === "heatmap") return <CardText id={id} {...p} />;
-  if (id === "repostats") return <RepoStats {...p} />;
-  if (id === "screenshots") return <Screenshots {...p} />;
-  if (id === "install" || id === "build" || id === "usage") return <CodeCard id={id} {...p} />;
-  if (id === "shortcuts") return <Shortcuts {...p} />;
-  if (id === "architecture") return <Architecture {...p} />;
-  if (id === "languages") return <Languages {...p} />;
-  if (id === "contributing") return <Contributing {...p} />;
-  if (id === "license") return <License {...p} />;
-  if (id === "streak") return <Streak {...p} />;
-  if (id === "socials") return <Socials {...p} />;
+// Editors of the card types that need more than a form (forms.tsx). Each one works on a single section, through `up`.
+
+type UpData = (v: Record<string, unknown>) => void;
+
+export function TilesCard({ data, mode, up, t }: { data: TilesData; mode?: Mode; up: UpData; t: Dict }) {
+  const repo = mode === "repo";
+  return (
+    <>
+      <Tiles tiles={data.tiles} onChange={(tiles) => up({ tiles })} t={t} kinds={repo ? REPO_KINDS : PROFILE_KINDS} max={8} />
+      {repo && (
+        <Section title={t.secOptions}>
+          <Field label={t.statNoRelease} value={data.noRelease} onChange={(noRelease) => up({ noRelease })} maxLength={24} />
+          <Switch label={t.showBuild} value={data.showBuild} onChange={(showBuild) => up({ showBuild })} />
+          <Switch label={t.showDate} value={data.showDate} onChange={(showDate) => up({ showDate })} />
+          <Switch label={t.showTopics} value={data.showTopics} onChange={(showTopics) => up({ showTopics })} />
+        </Section>
+      )}
+      {repo && data.showBuild && (
+        <Section title={t.statLabels}>
+          <Field label={t.statPassing} value={data.passing} onChange={(passing) => up({ passing })} maxLength={30} />
+          <Field label={t.statFailing} value={data.failing} onChange={(failing) => up({ failing })} maxLength={30} />
+          <Field label={t.statRunning} value={data.running} onChange={(running) => up({ running })} maxLength={30} />
+        </Section>
+      )}
+    </>
+  );
+}
+
+const CAPTION_PLACES = ["under", "center", "over", "top"] as const;
+const SHOT_EXT = /\.(png|jpe?g|gif|webp|avif)$/i;
+
+export function GalleryCardEditor({ data, up, shots, t }: { data: GalleryData; up: UpData; shots: Record<string, string>; t: Dict }) {
+  const items: Shot[] = data.items ?? [];
+  const place = data.captionAt ?? "over";
+  const [path, setPath] = useState("");
+  const [bad, setBad] = useState("");
+  const keys = useKeys(items.length);
+  const byKey = new Map(keys.current.map((k, i) => [k, items[i]]));
+  const reorder = (next: string[]) => {
+    keys.current = next;
+    up({ items: next.map((k) => byKey.get(k)!) });
+  };
+  const change = (i: number, v: Shot) => up({ items: items.map((x, j) => (j === i ? v : x)) });
+  const addFiles = async (files: File[]) => {
+    const added: Shot[] = [];
+    for (const file of files) {
+      const shot = await toShot(file).catch(() => null);
+      if (shot) added.push(shot);
+    }
+    if (added.length) up({ items: [...items, ...added].slice(0, 12) });
+  };
+  const addPath = () => {
+    const p = path.trim().replace(/^\.\//, "");
+    if (!p || p.startsWith("/") || p.includes("..") || !SHOT_EXT.test(p)) return setBad(t.shotPathBad);
+    setBad("");
+    setPath("");
+    const caption = p.split("/").pop()!.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").slice(0, 40);
+    up({ items: [...items, { path: p, caption }].slice(0, 12) });
+  };
+  return (
+    <>
+      <Section title={t.secText}>
+        <Field label={t.cardCaption} value={data.caption} onChange={(caption) => up({ caption })} maxLength={120} />
+        <Segmented value={data.fit ?? "cover"} onChange={(fit) => up({ fit })} options={[["cover", t.fitCover], ["contain", t.fitContain]]} />
+        {MOVING.includes(data.layout) && <p className="note">{items.length < 2 ? t.movingNote : t.arrowsNote}</p>}
+      </Section>
+      <Section title={t.captions}>
+        <Switch label={t.captionsShow} value={!data.captionOff} onChange={(v) => up({ captionOff: v ? undefined : true })} />
+        {!data.captionOff && (
+          <div className="caption-places" role="radiogroup" aria-label={t.captions}>
+            {CAPTION_PLACES.map((at) => (
+              <button key={at} type="button" role="radio" aria-checked={place === at} className={`layout-opt${place === at ? " on" : ""}`} onClick={() => up({ captionAt: at })}>
+                <span className={`caption-place ${at}`}><i /><b /></span>
+                <span>{t.captionPlaces[at]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Section>
+      <Section title={t.pictures}>
+        <div className="item-list">
+          <Reorder.Group axis="y" values={keys.current} onReorder={reorder} as="div" className="rows">
+            <AnimatePresence initial={false}>
+              {keys.current.map((k, i) => {
+                const shot = items[i];
+                const thumb = shot.image || shots[shot.path ?? ""];
+                return (
+                  <ListCard key={k} id={k} t={t} name={shot.caption} placeholder={t.caption} maxLength={40} onName={(caption) => change(i, { ...shot, caption })}
+                    onRemove={() => { keys.current = keys.current.filter((x) => x !== k); up({ items: items.filter((_, j) => j !== i) }); }}
+                    icon={thumb ? <img className="shot-thumb" src={thumb} alt="" draggable={false} /> : <span className="shot-thumb missing"><Glyph name="image" size={22} /></span>}
+                  >
+                    {shot.path && <p className="note row-note">{shot.path}</p>}
+                    <div className="shot-link"><Field label={t.link} value={shot.url ?? ""} placeholder="https://" onChange={(url) => change(i, { ...shot, url: url || undefined })} /></div>
+                  </ListCard>
+                );
+              })}
+            </AnimatePresence>
+          </Reorder.Group>
+          {items.length < 12 && (
+            <>
+              <label className="from-avatar file">
+                <Glyph name="add_photo_alternate" size={22} />
+                {t.addShot}
+                <input type="file" accept="image/*" multiple onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+              </label>
+              <div className="inline">
+                <input
+                  className="row-input"
+                  value={path}
+                  placeholder={t.shotPathPlaceholder}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  aria-label={t.shotPath}
+                  onChange={(e) => { setPath(e.target.value); setBad(""); }}
+                  onKeyDown={(e) => e.key === "Enter" && addPath()}
+                />
+                <Button kind="tonal" icon="add" onClick={addPath} disabled={!path.trim()}>{t.shotPathAdd}</Button>
+              </div>
+              {bad && <p className="note bad">{bad}</p>}
+              <p className="note">{t.shotPath}</p>
+            </>
+          )}
+        </div>
+      </Section>
+    </>
+  );
+}
+
+export function TreeCardEditor({ data, up, t, busy, onFetch }: { data: TreeData; up: UpData; t: Dict; busy: boolean; onFetch: () => void }) {
+  const source = data.source ?? "manual";
+  return (
+    <>
+      <Section title={t.treeSource}>
+        <Segmented value={source} onChange={(s) => up({ source: s })} options={[["auto", t.treeAuto], ["manual", t.treeManual]]} />
+        <p className="note">{source === "auto" ? t.treeAutoNote : t.treeManualNote}</p>
+        <Button kind="tonal" icon="account_tree" onClick={onFetch} disabled={busy}>{busy ? t.treeFetching : t.fetchTree}</Button>
+      </Section>
+      <Section title={t.tree}>
+        <label className="field tree-field">
+          <textarea value={data.tree} rows={Math.min(16, Math.max(8, data.tree.split("\n").length + 1))} placeholder={t.treePlaceholder} spellCheck={false} maxLength={2000} onChange={(e) => up({ tree: e.target.value, source: "manual" })} />
+        </label>
+        <p className="note">{t.treeNote}</p>
+      </Section>
+    </>
+  );
+}
+
+export function SocialsCardEditor({ data, up, t }: { data: Config["socials"]; up: UpData; t: Dict }) {
+  const items = data.items.map((s) => ({ icon: s.icon, label: s.url }));
+  return (
+    <>
+      <Section title={t.socialView}>
+        <Segmented value={data.variant} onChange={(variant) => up({ variant })} options={[["icon", t.socialIcons], ["chip", t.socialChips]]} />
+        <Switch label={t.cardBg} value={!!data.card} onChange={(card) => up({ card })} />
+        <div className="chips-wrap">
+          {(Object.keys(t.socialFills) as Config["socials"]["fill"][]).map((f) => (
+            <motion.button key={f} type="button" layout className={`filter-chip${data.fill === f ? " on" : ""}`} onClick={() => up({ fill: f })} whileTap={{ scale: 0.92 }} transition={bouncy}>
+              {data.fill === f && <Glyph name="check" size={18} />}
+              {t.socialFills[f]}
+            </motion.button>
+          ))}
+        </div>
+      </Section>
+      <Section title={t.shape}>
+        {data.variant === "icon" ? (
+          <ShapePicker value={data.shape} onChange={(shape) => up({ shape })} allowAuto autoLabel={t.mix} />
+        ) : (
+          <Segmented value={data.shape === "soft" ? "soft" : "pill"} onChange={(v) => up({ shape: v === "soft" ? "soft" : undefined })} options={[["pill", t.rounded], ["soft", t.squarish]]} />
+        )}
+      </Section>
+      <Section title={t.socialUrl}>
+        <ItemList
+          items={items}
+          onChange={(v) => up({ items: v.map((i) => ({ icon: i.icon, url: i.label })) })}
+          t={t}
+          max={8}
+          prefer="brands"
+          fresh={{ icon: "brand:github", label: "https://" }}
+        />
+      </Section>
+    </>
+  );
+}
+
+export function ButtonsCardEditor({ data, up, t }: { data: Config["buttons"]; up: UpData; t: Dict }) {
+  const items = data.items;
+  const upItems = (next: typeof items) => up({ items: next });
+  return (
+    <>
+      <AnimatePresence initial={false}>
+        {items.map((b, i) => {
+          const setB = (v: Partial<typeof b>) => upItems(items.map((x, j) => (j === i ? { ...x, ...v } : x)));
+          return (
+            <motion.div key={i} className="group-card" layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={spring}>
+              <div className="group-head">
+                <IconSelect value={b.icon} onChange={(icon) => setB({ icon })} t={t} />
+                <Field value={b.label} placeholder={t.label} onChange={(label) => setB({ label })} maxLength={28} />
+                <IconButton icon="delete" title={t.remove} onClick={() => upItems(items.filter((_, j) => j !== i))} />
+              </div>
+              <Field label={t.link} value={b.url} placeholder={t.linkPlaceholder} onChange={(url) => setB({ url })} />
+              <Segmented value={b.style} onChange={(style) => setB({ style })} options={[["filled", t.filled], ["tonal", t.tonal]]} />
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
+      {items.length < 6 && (
+        <Button kind="outlined" icon="add" onClick={() => upItems([...items, { icon: "link", label: "Link", url: "https://", style: "tonal" }])}>
+          {t.add}
+        </Button>
+      )}
+      <Section title={t.secOptions}>
+        <Switch label={t.cardBg} value={!!data.card} onChange={(card) => up({ card })} />
+      </Section>
+    </>
+  );
+}
+
+const DIVIDER_LOOKS: DividerLook[] = ["pill", "solid", "outline", "plain", "badge", "large"];
+
+export function DividerCardEditor({ data, up, t }: { data: Divider; up: UpData; t: Dict }) {
+  return (
+    <>
+      <Section title={t.dividerShape}>
+        <div className="chips-wrap">
+          {DIVIDER_SHAPES.map((s) => (
+            <motion.button key={s} type="button" layout className={`filter-chip${data.shape === s ? " on" : ""}`} onClick={() => up({ shape: s })} whileTap={{ scale: 0.92 }} transition={bouncy}>
+              {data.shape === s && <Glyph name="check" size={18} />}
+              {t.dividerShapes[s]}
+            </motion.button>
+          ))}
+        </div>
+      </Section>
+      <Section title={t.align}>
+        <Segmented value={data.align} onChange={(align) => up({ align })} options={ALIGNS.map((a) => [a, t.aligns[a]] as [Align, string])} />
+      </Section>
+      <Section title={t.secLabel}>
+        <Field label={t.dividerText} value={data.text} placeholder={t.dividerTextPlaceholder} onChange={(text) => up({ text })} maxLength={30} />
+        <div className="inline">
+          <span className="field-label">{t.dividerIcon}</span>
+          <IconSelect value={data.icon || undefined} onChange={(icon) => up({ icon })} t={t} empty="–" />
+          {data.icon && <Button kind="text" onClick={() => up({ icon: "" })}>{t.remove}</Button>}
+        </div>
+        {(data.text.trim() || data.icon) && (
+          <div className="label-looks" role="radiogroup" aria-label={t.dividerLook}>
+            {DIVIDER_LOOKS.map((look) => (
+              <button key={look} type="button" role="radio" aria-checked={(data.look ?? "pill") === look} className={`layout-opt${(data.look ?? "pill") === look ? " on" : ""}`} onClick={() => up({ look })}>
+                <span className={`label-look ${look}`}><i /><b /><i /></span>
+                <span>{t.dividerLooks[look]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Section>
+    </>
+  );
+}
+
+export function SheetBody({ id, shots, onFetchTree, treeBusy, todos, todoBusy, onReadTodos, onRemove, ...p }: Props & { todos: Todos; todoBusy: boolean; onReadTodos: () => void; id: SheetId; avatarSeed: string | null; onReset: () => void; onImage: (f: File) => void; onRemove: () => void; shots: Record<string, string>; onFetchTree: (sectionId: string) => void; treeBusy: boolean }) {
+  if (id.startsWith("card:")) {
+    const card = (p.c.cards ?? []).find((k) => `card:${k.id}` === id);
+    return card ? <CardInspector c={p.c} card={card} set={p.set} t={p.t} d={p.d} shots={shots} onFetchTree={onFetchTree} treeBusy={treeBusy} todos={todos} todoBusy={todoBusy} onReadTodos={onReadTodos} onRemove={onRemove} /> : null;
+  }
   return <Style {...p} />;
 }

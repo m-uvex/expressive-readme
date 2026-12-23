@@ -86,7 +86,123 @@ export async function existingReadme(token: string, owner: string, name = owner,
   return readme.status === 200;
 }
 
-export async function install(token: string, login: string, files: Record<string, string>, step: (n: number) => void, name = login, org = false, create = true) {
+// Updates
+// The daily run commits as github-actions[bot], which rules on the default branch may keep out. What such rules
+// say is looked up before the install, because the token here belongs to a person who may well be let through.
+
+const KEY_TITLE = "Expressive Readme updates";
+export const KEY_SECRET = "README_DEPLOY_KEY";
+const ACTIONS_APP = 15368;
+// Rules a plain push cannot meet. The others only forbid things the run never does, such as deleting the branch.
+const BLOCKING = new Set(["pull_request", "update", "required_status_checks", "required_signatures", "required_deployments", "merge_queue", "workflows", "code_scanning", "code_quality", "copilot_code_review", "commit_message_pattern", "commit_author_email_pattern", "committer_email_pattern", "file_path_restriction", "file_extension_restriction"]);
+
+interface Actor {
+  actor_id: number | null;
+  actor_type: string;
+  bypass_mode: string;
+}
+
+interface Ruleset {
+  id: number;
+  name: string;
+  source_type: string;
+  target: string;
+  enforcement: string;
+  conditions?: unknown;
+  rules: unknown[];
+  bypass_actors?: Actor[];
+}
+
+export interface Updates {
+  blocked: boolean;
+  ready: boolean; // a key from an earlier install already does the job
+  names: string[]; // the rules in the way
+  // Why a deploy key is not on offer: only an owner can add one, or a rule sits where the repository cannot change it.
+  noKey: null | "admin" | "rule";
+  open: Ruleset[]; // rulesets that have to let deploy keys through first
+}
+
+const passes = (r: Ruleset, type: string, id?: number) => !!r.bypass_actors?.some((a) => a.actor_type === type && (id === undefined || a.actor_id === id) && a.bypass_mode !== "pull_request");
+
+export async function checkUpdates(token: string, login: string, name: string): Promise<Updates> {
+  const free: Updates = { blocked: false, ready: false, names: [], noKey: null, open: [] };
+  const at = `/repos/${encodeURIComponent(login)}/${name}`;
+  const repo = await gh(token, at);
+  if (repo.status !== 200) return free;
+  const admin = !!repo.body.permissions?.admin;
+  const branch = encodeURIComponent(repo.body.default_branch || "main");
+
+  // Rulesets, of the repository and of its organization.
+  const rules = await gh(token, `${at}/rules/branches/${branch}?per_page=100`);
+  const ids = new Set<number>((Array.isArray(rules.body) ? rules.body : []).filter((r: { type: string }) => BLOCKING.has(r.type)).map((r: { ruleset_id: number }) => r.ruleset_id));
+  const sets = (await Promise.all([...ids].map((id) => gh(token, `${at}/rulesets/${id}`)))).map((r, n): Ruleset => (r.status === 200 ? r.body : { id: [...ids][n], name: "", source_type: "", target: "", enforcement: "", rules: [] }));
+  const against = sets.filter((r) => !passes(r, "Integration", ACTIONS_APP));
+  const open = against.filter((r) => !passes(r, "DeployKey"));
+
+  // The older branch protection. Its details are for owners only; it treats a deploy key like an owner, who is
+  // let through unless the rules are meant for owners too.
+  const names = against.map((r) => r.name || `#${r.id}`);
+  let strict = false;
+  const info = await gh(token, `${at}/branches/${branch}/protection`);
+  if (info.status === 200) {
+    const p = info.body;
+    if (p.required_pull_request_reviews || p.required_status_checks || p.restrictions || p.required_signatures?.enabled || p.lock_branch?.enabled) {
+      names.push(repo.body.default_branch);
+      strict = !!p.enforce_admins?.enabled || !!p.lock_branch?.enabled;
+    }
+  }
+  if (!names.length) return free;
+
+  const noKey = !admin ? "admin" : strict || open.some((r) => r.source_type !== "Repository" || !r.bypass_actors) ? "rule" : null;
+  let ready = false;
+  if (!noKey && !open.length) {
+    const [secret, keys] = await Promise.all([gh(token, `${at}/actions/secrets/${KEY_SECRET}`), gh(token, `${at}/keys?per_page=100`)]);
+    ready = secret.status === 200 && Array.isArray(keys.body) && keys.body.some((k: { title: string; read_only: boolean }) => k.title === KEY_TITLE && !k.read_only);
+  }
+  return { blocked: true, ready, names, noKey, open };
+}
+
+// Makes a deploy key, hands its private half to the workflow and lets it past the rules.
+export async function useDeployKey(token: string, login: string, name: string, updates: Updates) {
+  const at = `/repos/${encodeURIComponent(login)}/${name}`;
+  const { seal, sshKey } = await import("./deploykey");
+  const old = await gh(token, `${at}/keys?per_page=100`);
+  const lock = await gh(token, `${at}/actions/secrets/public-key`);
+  if (lock.status !== 200) throw new InstallError("deployKey");
+  const pair = sshKey("expressive-readme");
+  const added = await gh(token, `${at}/keys`, { method: "POST", body: JSON.stringify({ title: KEY_TITLE, key: pair.publicKey, read_only: false }) });
+  if (added.status !== 201) throw new InstallError("deployKey");
+  const drop = (id: number) => gh(token, `${at}/keys/${id}`, { method: "DELETE" });
+  const kept = await gh(token, `${at}/actions/secrets/${KEY_SECRET}`, { method: "PUT", body: JSON.stringify({ encrypted_value: seal(pair.privateKey, lock.body.key), key_id: lock.body.key_id }) });
+  if (kept.status !== 201 && kept.status !== 204) {
+    await drop(added.body.id);
+    throw new InstallError("deployKey");
+  }
+  // The key of an earlier install has lost its other half with the secret just replaced.
+  for (const k of Array.isArray(old.body) ? old.body : []) if (k.title === KEY_TITLE) await drop(k.id);
+  for (const r of updates.open) {
+    // Everything else about the ruleset is sent back as it was.
+    const saved = await gh(token, `${at}/rulesets/${r.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name: r.name, target: r.target, enforcement: r.enforcement, conditions: r.conditions, rules: r.rules, bypass_actors: [...(r.bypass_actors ?? []), { actor_id: null, actor_type: "DeployKey", bypass_mode: "always" }] }),
+    });
+    if (saved.status !== 200) throw new InstallError("ruleset");
+  }
+}
+
+// Lets workflows open pull requests, which is off in new repositories. False when that has to be done by hand.
+export async function usePulls(token: string, login: string, name: string): Promise<boolean> {
+  const at = `/repos/${encodeURIComponent(login)}/${name}/actions/permissions/workflow`;
+  const now = await gh(token, at);
+  if (now.status !== 200) return false;
+  if (now.body.can_approve_pull_request_reviews) return true;
+  const saved = await gh(token, at, { method: "PUT", body: JSON.stringify({ default_workflow_permissions: now.body.default_workflow_permissions, can_approve_pull_request_reviews: true }) });
+  return saved.status === 204;
+}
+
+// Commits the files to the default branch. Where the rules keep the person out as well, the commit goes to a
+// branch of its own, and the address of its pull request is handed back.
+export async function install(token: string, login: string, files: Record<string, string>, step: (n: number) => void, name = login, org = false, create = true): Promise<string | null> {
   step(0);
   const owner = encodeURIComponent(login);
   let repo = await gh(token, `/repos/${owner}/${name}`);
@@ -149,7 +265,21 @@ export async function install(token: string, login: string, files: Record<string
     method: "PATCH",
     body: JSON.stringify({ sha: newCommitSha, force: false }),
   });
-  if (updateRef.status !== 200) throw new InstallError("updateRef");
+  let pull: string | null = null;
+  if (updateRef.status !== 200) {
+    const own = "expressive-readme/install";
+    const made = await gh(token, `/repos/${owner}/${name}/git/refs`, { method: "POST", body: JSON.stringify({ ref: `refs/heads/${own}`, sha: newCommitSha }) });
+    const moved = made.status === 201 || (await gh(token, `/repos/${owner}/${name}/git/refs/heads/${own}`, { method: "PATCH", body: JSON.stringify({ sha: newCommitSha, force: true }) })).status === 200;
+    if (!moved) throw new InstallError("updateRef");
+    const asked = await gh(token, `/repos/${owner}/${name}/pulls`, { method: "POST", body: JSON.stringify({ title: "Add Expressive Readme", head: own, base: branch, body: "Adds the generated README and the workflow that keeps it up to date." }) });
+    pull = asked.body?.html_url ?? null;
+    if (!pull) {
+      const there = await gh(token, `/repos/${owner}/${name}/pulls?state=open&head=${owner}:${own}`);
+      pull = there.body?.[0]?.html_url ?? null;
+    }
+    if (!pull) throw new InstallError("updateRef");
+  }
 
   step(3);
+  return pull;
 }

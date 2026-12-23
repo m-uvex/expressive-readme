@@ -1,32 +1,72 @@
-import { about, AUTO_ICONS, buttons, card, contrib, credit, divider, hero, heatmap, overview, projectList, projectView, SITE_URL, socials, stack, stats, streak } from "./blocks";
+import { type Ctx, AUTO_ICONS, buttons, buttonUrl, credit, divider, hero, SITE_URL, socials } from "./blocks";
 import { FEATURE_ICON_NAMES } from "./repo";
-import { tile, tileIcon, TILE_META } from "./tiles";
-import { TREE_ICONS, architecture, build, contributing, features, install, languages, license, repostats, screenshots, shortcuts, usage } from "./repoblocks";
-import { esc } from "./kit";
+import { tile, TILE_META } from "./tiles";
+import { allSections, CARDS, CARD_TYPES, cardFilled, cardRows, completeData, mapSections, SECTION_ICONS, sectionsOf } from "./cards";
+import { codeText } from "./sections";
+import { cutTiles, onlyPieces, shiftPieces, VIEW, viewUrl, type Hot, type Tile as Slice, type Zone } from "./cut";
+import { frame, HALF, withLabel, type FrameInput, type Framed } from "./frame";
+import { esc, svg } from "./kit";
 import { palette } from "./palette";
-import type { BlockId, Config, Data, Divider, Icons, InfoCard, Shot, Lang, Mode, Tile, TileKind } from "./types";
+import { resolveConfig, varsOf } from "./vars";
+import type { ActivityData, BlockId, CardPart, CardType, CommandsData, Config, CtaData, Data, Divider, GalleryData, ProjectsData, Icons, InfoCard, RepoCard, Shot, Lang, TilesData, TreeData, Tile, TileKind } from "./types";
 
 export * from "./types";
 export { palette } from "./palette";
 export * from "./profile";
 export * from "./repo";
 export * from "./tiles";
+export * from "./vars";
+export * from "./cards";
+export * from "./decor";
+export * from "./todo";
+export { galleryStep, MOVING } from "./gallery";
+import { githubKey } from "./projects";
+export { addedRepo, githubKey, projectList, projectView, PROJECTS_MOST, repoFrom } from "./projects";
+export type { Hot } from "./cut";
 export { TEXT_ICON } from "./kit";
-export { REPO_URL, SITE_URL } from "./blocks";
+export { buttonUrl, REPO_URL, SITE_URL } from "./blocks";
+export { VIEW } from "./cut";
 
-export const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "overview", "contrib", "heatmap", "streak", "divider-wave", "buttons"];
-// Repository mode keeps the same editor and the same shared blocks, with its own cards.
-export const REPO_BLOCKS: BlockId[] = ["hero", "buttons", "repostats", "features", "screenshots", "install", "build", "usage", "shortcuts", "architecture", "languages", "contributing", "license", "divider-wave", "socials"];
-export const blocksFor = (mode?: Mode) => (mode === "repo" ? REPO_BLOCKS : BLOCKS);
+// The fixed blocks a profile was made of before it became a list of cards.
+const BLOCKS: BlockId[] = ["hero", "socials", "about", "stack", "projects", "stats", "overview", "contrib", "heatmap", "streak", "divider-wave", "buttons"];
 
-// Blocks added after the first release: shown in new setups, hidden in saved profiles that predate them.
-export const OPTIONAL_BLOCKS: BlockId[] = ["overview", "contrib", "heatmap"];
+// Blocks added after the first release: hidden in saved profiles that predate them.
+const OPTIONAL_BLOCKS: BlockId[] = ["overview", "contrib", "heatmap"];
+
+export const defaultTitle = (type: CardType, lang: Lang) => CARDS[type].title[lang === "ru" ? 1 : 0];
+
+let cardSeq = 0;
+export const newCardId = () => `c${Date.now().toString(36)}${(cardSeq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+// The asset name each card renders to. The first card of a type keeps the plain name, the next
+// ones get a number, so a single-card README reads exactly like the old block-based one.
+export function cardNames(c: Config): Map<string, string> {
+  const out = new Map<string, string>();
+  const perType = new Map<CardType, number>();
+  for (const card of c.cards ?? []) {
+    if (card.type === "hero") {
+      out.set(card.id, "hero");
+      continue;
+    }
+    if (card.type === "divider") {
+      out.set(card.id, `divider-${(card.data as Divider).id}`);
+      continue;
+    }
+    const n = (perType.get(card.type) ?? 0) + 1;
+    perType.set(card.type, n);
+    out.set(card.id, n === 1 ? card.type : `${card.type}-${n}`);
+  }
+  return out;
+}
+
+// Socials and buttons are rows of small pictures. The first row keeps the short names, later rows carry their number.
+export const rowPrefix = (name: string) => (name === "socials" ? "social" : name === "buttons" ? "button" : name.replace("-", ""));
 
 // Defaults
 // The wave under the header is an ordinary divider, so it is edited like any other.
 export const WAVE: Divider = { id: "wave", shape: "wave", align: "center", text: "", icon: "" };
 
-export function defaults(login: string, lang: Lang): Config {
+function fields(login: string, lang: Lang): Config {
   const ru = lang === "ru";
   return {
     version: 1,
@@ -61,6 +101,7 @@ export function defaults(login: string, lang: Lang): Config {
             { icon: "person", label: ru ? "Разработчик и дизайнер" : "Developer and designer" },
             { icon: "code", label: ru ? "В основном фронтенд" : "Mostly frontend" },
             { icon: "palette", label: ru ? "Люблю Material Design" : "Into Material Design" },
+            { icon: "handshake", label: ru ? "Открыт к совместным проектам" : "Open to working together" },
           ],
         },
       ],
@@ -150,74 +191,159 @@ export function defaults(login: string, lang: Lang): Config {
   };
 }
 
+// A new profile. The card ids are the names profileParts looks for when an existing README is read.
+export function defaults(login: string, lang: Lang): Config {
+  const ru = lang === "ru";
+  const base = fields(login, lang);
+  const activity = (over: Partial<ActivityData>) => ({ ...(CARDS.activity.fresh(lang) as ActivityData), ...over });
+  const cards: RepoCard[] = [
+    { id: "hero", type: "hero", data: base.hero },
+    { id: "socials", type: "socials", data: base.socials },
+    { id: "about", type: "list", title: base.about.title, look: { icon: "person" }, data: { layout: "columns", groups: base.about.groups } },
+    { id: "stack", type: "list", title: base.stack.title, look: { icon: "code" }, data: { layout: "chips", groups: base.stack.groups } },
+    { id: "projects", type: "projects", title: defaultTitle("projects", lang), data: CARDS.projects.fresh(lang) },
+    {
+      id: "stats", type: "tiles", title: base.stats.title,
+      data: { ...profileTiles(lang), tiles: base.stats.tiles },
+      parts: [{ id: "stats-languages", type: "languages", title: base.stats.languages, data: { layout: "bar" } }],
+    },
+    {
+      id: "activity", type: "activity", title: defaultTitle("activity", lang), note: ru ? "Последний год, сейчас серия {{streak}} дн." : "The last year, on a streak of {{streak}} days right now", data: activity({ layout: "heatmap" }),
+      parts: [{ id: "activity-days", type: "activity", title: base.overview.caption, data: activity({ layout: "bars", days: 30 }) }],
+    },
+    { id: "divider-wave", type: "divider", data: { ...WAVE } },
+    { id: "buttons", type: "buttons", data: base.buttons },
+  ];
+  return { ...base, order: [], hidden: [], cards };
+}
+
+// Tiles on a profile have no build, release or topics to show.
+const profileTiles = (lang: Lang): TilesData => ({ ...(CARDS.tiles.fresh(lang) as TilesData), showBuild: false, showDate: false, showTopics: false });
+
 // A repository setup starts from the demo project; loading a real repository replaces its text.
+// Repository mode is a list of card instances (v2): several per type, the hero alone.
 export function repoDefaults(owner: string, name: string, lang: Lang): Config {
   const ru = lang === "ru";
-  const base = defaults(owner, lang);
+  const base = fields(owner, lang);
+  const cards: RepoCard[] = [
+    {
+      id: "hero",
+      type: "hero",
+      data: {
+        ...base.hero,
+        greeting: "{{owner}} /",
+        name: "",
+        subtitle: ru ? "Уютный редактор пиксель-арта, который работает в браузере." : "A cozy pixel art editor that runs in the browser.",
+        avatarSource: "icon",
+        avatarIcon: "palette",
+        chips: [
+          { icon: "brand:typescript", label: "{{language}}" },
+          { icon: "gavel", label: "{{license}}" },
+          { icon: "sell", label: "{{latest_tag|unreleased}}" },
+        ],
+      },
+    },
+    {
+      id: "buttons",
+      type: "buttons",
+      data: {
+        items: [
+          { icon: "download", label: ru ? "Релизы" : "Releases", url: "{{release_url}}", style: "filled" },
+          { icon: "bug_report", label: ru ? "Задачи" : "Issues", url: "{{repo_url}}/issues", style: "tonal" },
+        ],
+      },
+    },
+    {
+      id: "tiles",
+      type: "tiles",
+      title: defaultTitle("tiles", lang),
+      data: {
+        tiles: (["stars", "forks", "issues", "release"] as const).map((k) => tile(k, lang)),
+        noRelease: ru ? "Релизов нет" : "No releases",
+        passing: ru ? "Сборка проходит" : "Build passing",
+        failing: ru ? "Сборка падает" : "Build failing",
+        running: ru ? "Сборка идёт" : "Build running",
+        showBuild: true,
+        showDate: true,
+        showTopics: true,
+      },
+    },
+    {
+      id: "list",
+      type: "list",
+      title: defaultTitle("list", lang),
+      data: {
+        groups: [
+          {
+            title: "",
+            items: [
+              { icon: "palette", label: ru ? "Палитры подстраиваются под тему системы" : "Palettes follow your system theme" },
+              { icon: "public", label: ru ? "Работает офлайн, прямо в браузере" : "Works offline, right in the browser" },
+              { icon: "bolt", label: ru ? "Быстрая кисть без задержек на больших холстах" : "A fast brush with no lag on large canvases" },
+              { icon: "translate", label: ru ? "Интерфейс на нескольких языках" : "Interface in several languages" },
+            ],
+          },
+        ],
+      },
+    },
+    { id: "gallery", type: "gallery", title: defaultTitle("gallery", lang), data: { caption: "", layout: "carousel", items: demoShots(ru) } },
+    {
+      id: "commands",
+      type: "commands",
+      title: defaultTitle("commands", lang),
+      data: {
+        caption: "",
+        groups: [
+          { label: ru ? "Установка" : "Installation", language: "bash", lines: ["git clone {{repo_url}}.git", "cd {{repo}}", "npm install"] },
+          { label: ru ? "Сборка из исходников" : "Building from source", language: "bash", lines: ["npm run build"] },
+          { label: ru ? "Использование" : "Usage", language: "bash", caption: ru ? "Запустите сервер разработки и откройте адрес из вывода." : "Start the dev server and open the address it prints.", lines: ["npm run dev", "# http://localhost:5173"] },
+        ],
+      },
+    },
+    {
+      id: "tree",
+      type: "tree",
+      title: defaultTitle("tree", lang),
+      data: {
+        tree: ["src/", "  editor/   # " + (ru ? "Холст, инструменты и история" : "Canvas, tools and history"), "  palette/  # " + (ru ? "Цветовые схемы" : "Color schemes"), "  main.ts", "public/      # " + (ru ? "Статические файлы" : "Static assets"), "package.json"].join("\n"),
+        source: "manual",
+      },
+    },
+    {
+      id: "shortcuts",
+      type: "shortcuts",
+      title: defaultTitle("shortcuts", lang),
+      data: {
+        items: [
+          { keys: "Ctrl+Z", label: ru ? "Отменить" : "Undo" },
+          { keys: "Ctrl+S", label: ru ? "Сохранить" : "Save" },
+          { keys: "B", label: ru ? "Кисть" : "Brush" },
+          { keys: "E", label: ru ? "Ластик" : "Eraser" },
+        ],
+      },
+    },
+    { id: "languages", type: "languages", title: defaultTitle("languages", lang), data: {} },
+    {
+      id: "contributing",
+      type: "contributing",
+      title: defaultTitle("contributing", lang),
+      data: {
+        cards: [
+          { icon: "handshake", title: ru ? "Помочь проекту" : "Contribute", text: ru ? "Сделайте форк, создайте ветку и откройте pull request. Небольшие точечные правки проверять проще всего." : "Fork the project, create a branch and open a pull request. Small, focused changes are the easiest to review." },
+          { icon: "translate", title: ru ? "Переводы" : "Translate", text: ru ? "Строки лежат в src/i18n. Добавьте файл для своего языка и отправьте pull request." : "Strings live in src/i18n. Add a file for your language and send a pull request." },
+        ],
+      },
+    },
+    { id: "license", type: "license", title: defaultTitle("license", lang), data: { name: "{{license}}", text: ru ? "Можно свободно использовать, копировать и изменять. Полный текст в файле LICENSE." : "Free to use, copy and modify. The full text is in the LICENSE file." } },
+    { id: "socials", type: "socials", hidden: true, data: { ...base.socials } },
+  ];
   return {
     ...base,
     mode: "repo",
     repoName: name,
-    order: [...REPO_BLOCKS],
-    hidden: ["socials"],
-    hero: {
-      ...base.hero,
-      greeting: `${owner} /`,
-      name: "",
-      subtitle: ru ? "Уютный редактор пиксель-арта, который работает в браузере." : "A cozy pixel art editor that runs in the browser.",
-      avatarSource: "icon" as const,
-      avatarIcon: "palette",
-      chips: [
-        { icon: "brand:typescript", label: "TypeScript" },
-        { icon: "gavel", label: "MIT" },
-        { icon: "sell", label: "v1.4.0" },
-      ],
-    },
-    buttons: {
-      items: [
-        { icon: "download", label: ru ? "Релизы" : "Releases", url: `https://github.com/${owner}/${name}/releases`, style: "filled" },
-        { icon: "bug_report", label: ru ? "Задачи" : "Issues", url: `https://github.com/${owner}/${name}/issues`, style: "tonal" },
-      ],
-    },
-    features: {
-      ...base.features,
-      groups: [
-        {
-          title: "",
-          items: [
-            { icon: "palette", label: ru ? "Палитры подстраиваются под тему системы" : "Palettes follow your system theme" },
-            { icon: "public", label: ru ? "Работает офлайн, прямо в браузере" : "Works offline, right in the browser" },
-            { icon: "bolt", label: ru ? "Быстрая кисть без задержек на больших холстах" : "A fast brush with no lag on large canvases" },
-            { icon: "translate", label: ru ? "Интерфейс на нескольких языках" : "Interface in several languages" },
-          ],
-        },
-      ],
-    },
-    install: { ...base.install, lines: [`git clone https://github.com/${owner}/${name}.git`, `cd ${name}`, "npm install"] },
-    build: { ...base.build, lines: ["npm run build"] },
-    usage: { ...base.usage, caption: ru ? "Запустите сервер разработки и откройте адрес из вывода." : "Start the dev server and open the address it prints.", lines: ["npm run dev", "# http://localhost:5173"] },
-    shortcuts: {
-      ...base.shortcuts,
-      items: [
-        { keys: "Ctrl+Z", label: ru ? "Отменить" : "Undo" },
-        { keys: "Ctrl+S", label: ru ? "Сохранить" : "Save" },
-        { keys: "B", label: ru ? "Кисть" : "Brush" },
-        { keys: "E", label: ru ? "Ластик" : "Eraser" },
-      ],
-    },
-    architecture: {
-      ...base.architecture,
-      tree: ["src/", "  editor/   # " + (ru ? "Холст, инструменты и история" : "Canvas, tools and history"), "  palette/  # " + (ru ? "Цветовые схемы" : "Color schemes"), "  main.ts", "public/      # " + (ru ? "Статические файлы" : "Static assets"), "package.json"].join("\n"),
-    },
-    contributing: {
-      ...base.contributing,
-      cards: [
-        { icon: "handshake", title: ru ? "Помочь проекту" : "Contribute", text: ru ? "Сделайте форк, создайте ветку и откройте pull request. Небольшие точечные правки проверять проще всего." : "Fork the project, create a branch and open a pull request. Small, focused changes are the easiest to review." },
-        { icon: "translate", title: ru ? "Переводы" : "Translate", text: ru ? "Строки лежат в src/i18n. Добавьте файл для своего языка и отправьте pull request." : "Strings live in src/i18n. Add a file for your language and send a pull request." },
-      ],
-    },
-    screenshots: { ...base.screenshots, items: demoShots(ru) },
-    license: { ...base.license, name: "MIT", text: ru ? "Можно свободно использовать, копировать и изменять. Полный текст в файле LICENSE." : "Free to use, copy and modify. The full text is in the LICENSE file." },
+    order: [],
+    hidden: [],
+    cards,
   };
 }
 
@@ -237,8 +363,17 @@ function treeOf(items: { name: string; text: string }[]) {
 }
 
 export function withDefaults(c: Config, lang: Lang = "en"): Config {
-  const repo = c.mode === "repo";
-  const base = repo ? repoDefaults(c.login, c.repoName ?? "", lang) : defaults(c.login, lang);
+  if (c.mode === "repo") return withRepoDefaults(c, lang);
+  if (Array.isArray(c.cards) && c.cards.length) {
+    const base = defaults(c.login, lang);
+    return { ...base, ...c, order: [], hidden: [], cards: completeCards(c.cards, base, lang) };
+  }
+  return migrateProfile(fixedBlocks(c, lang), lang);
+}
+
+// A profile from before cards, with everything its version lacked filled in.
+function fixedBlocks(c: Config, lang: Lang): Config {
+  const base = fields(c.login, lang);
   const legacy = c.about as Config["about"] | undefined;
   const about = { title: legacy?.title ?? base.about.title, groups: legacy?.groups ?? (legacy?.items ? [{ title: "", items: legacy.items }] : base.about.groups) };
 
@@ -249,7 +384,7 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
   if (hadWave && !dividers.some((x) => x.id === "wave")) dividers = [...dividers, { ...WAVE }];
   const swap = (b: string) => (b === "wave" ? "divider-wave" : b) as BlockId;
   const dividerIds = dividers.map((x) => `divider-${x.id}` as BlockId);
-  const all = blocksFor(c.mode).filter((b) => !b.startsWith("divider-") || dividerIds.includes(b) || (!c.order && b === "divider-wave"));
+  const all = BLOCKS.filter((b) => !b.startsWith("divider-") || dividerIds.includes(b) || (!c.order && b === "divider-wave"));
   const order = oldOrder.map(swap).filter((b) => all.includes(b) || dividerIds.includes(b));
   all.forEach((b, i) => {
     if (order.includes(b)) return;
@@ -259,7 +394,7 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
   for (const b of dividerIds) if (!order.includes(b)) order.push(b);
   const hidden = [...(c.hidden ?? base.hidden)].map(swap);
   const saved = new Set(oldOrder);
-  if (!repo) for (const b of OPTIONAL_BLOCKS) if (!saved.has(b) && !hidden.includes(b)) hidden.push(b);
+  for (const b of OPTIONAL_BLOCKS) if (!saved.has(b) && !hidden.includes(b)) hidden.push(b);
 
   const st = (c.stats ?? {}) as unknown as Record<string, unknown>;
   const sk = (c.streak ?? {}) as unknown as Record<string, unknown>;
@@ -302,6 +437,186 @@ export function withDefaults(c: Config, lang: Lang = "en"): Config {
   };
 }
 
+// Fixed blocks -> cards. The order, the hidden blocks and every saved word are kept.
+function migrateProfile(c: Config, lang: Lang): Config {
+  const hidden = new Set<string>(c.hidden);
+  const activity = (over: Partial<ActivityData>) => ({ ...(CARDS.activity.fresh(lang) as ActivityData), weekdays: c.stats.weekdays, ...over });
+  const tiles = (list: Tile[], over: Partial<TilesData> = {}): TilesData => ({ ...profileTiles(lang), tiles: list, ...over });
+  const parts = (...list: (CardPart | false)[]) => {
+    const kept = list.filter((x): x is CardPart => !!x);
+    return kept.length ? { parts: kept } : {};
+  };
+  const make = (id: BlockId): RepoCard | null => {
+    if (id.startsWith("divider-")) {
+      const dv = c.dividers.find((x) => `divider-${x.id}` === id);
+      return dv ? { id, type: "divider", data: dv } : null;
+    }
+    switch (id) {
+      case "hero": return { id, type: "hero", data: c.hero };
+      case "socials": return { id, type: "socials", data: c.socials };
+      case "buttons": return { id, type: "buttons", data: c.buttons };
+      case "about": return { id, type: "list", title: c.about.title, look: { icon: "favorite" }, data: { layout: "rows", groups: c.about.groups } };
+      case "stack": return { id, type: "list", title: c.stack.title, look: { icon: "code" }, data: { layout: "chips", groups: c.stack.groups } };
+      case "projects": return { id, type: "projects", title: "", look: { surface: "none", heading: "none" }, data: { ...c.projects, layout: "cards", count: 6, topics: true } };
+      case "stats": return {
+        id, type: "tiles", title: c.stats.title, data: tiles(c.stats.tiles),
+        ...parts(
+          c.stats.showCalendar && { id: "stats-calendar", type: "activity", title: c.stats.calendar, data: activity({ layout: "calendar" }) },
+          c.stats.showLanguages && { id: "stats-languages", type: "languages", title: c.stats.languages, data: { layout: "bar" } },
+        ),
+      };
+      case "streak": return { id, type: "tiles", title: c.streak.title, look: { icon: "local_fire_department" }, data: tiles(c.streak.tiles.map((t) => (t.kind === "streak" || t.kind === "longest" ? { ...t, unit: t.unit ?? c.streak.days } : t)), { layout: "big" }) };
+      case "overview": return {
+        id, type: "tiles", title: c.overview.title, note: c.overview.caption, data: tiles(c.overview.tiles),
+        ...parts(c.overview.showStrip && { id: "overview-days", type: "activity", title: "", data: activity({ layout: "bars", days: c.overview.days }) }),
+      };
+      case "contrib": return { id, type: "activity", title: c.contrib.title, note: c.contrib.caption, data: activity({ layout: "months", months: c.contrib.months, values: c.contrib.values }) };
+      case "heatmap": return { id, type: "activity", title: c.heatmap.title, note: c.heatmap.caption, data: activity({ layout: "heatmap", weeks: c.heatmap.weeks, cell: c.heatmap.cell, legend: c.heatmap.legend }) };
+      default: return null;
+    }
+  };
+  const cards = c.order.flatMap((id) => {
+    const card = make(id);
+    return card ? [hidden.has(id) ? { ...card, hidden: true } : card] : [];
+  });
+  return { ...c, order: [], hidden: [], cards };
+}
+
+// Repository mode. A saved setup arrives either as v2 (a list of cards) or as v1 (one fixed key
+// per block, the order and hidden lists naming them). v1 opens through a lossless migration;
+// v2 is topped up with whatever fields newer versions added.
+const baseData = (base: Config, type: CardType) => base.cards?.find((k) => k.type === type)?.data;
+
+function withRepoDefaults(c: Config, lang: Lang): Config {
+  const base = repoDefaults(c.login, c.repoName ?? "", lang);
+  const out: Config = { ...base, ...c, order: [], hidden: [] };
+  const saved = Array.isArray(c.cards) ? (c.cards as RepoCard[]) : [];
+  out.cards = saved.length ? completeCards(saved, base, lang) : migrateCards(c, base, lang);
+  return out;
+}
+
+function completeCards(saved: RepoCard[], base: Config, lang: Lang): RepoCard[] {
+  const seen = new Set<string>();
+  const out: RepoCard[] = [];
+  let heroDone = false;
+  for (const raw of saved) {
+    const card = raw as RepoCard;
+    if (!card || !Object.hasOwn(CARDS, card.type)) continue;
+    let id = typeof card.id === "string" && card.id ? card.id : newCardId();
+    if (seen.has(id)) id = newCardId();
+    seen.add(id);
+    if (card.type === "hero") {
+      if (heroDone) continue;
+      heroDone = true;
+      out.push({ ...card, id, title: undefined, data: { ...(baseData(base, "hero") as Config["hero"]), ...((card.data ?? {}) as Config["hero"]) } });
+      continue;
+    }
+    const title = typeof card.title === "string" ? card.title : defaultTitle(card.type, lang);
+    const parts = Array.isArray(card.parts)
+      ? card.parts.filter((x) => x && CARDS[x.type]?.section).map((x) => ({ ...x, id: x.id || newCardId(), data: completeData(x.type, x.data, lang) }))
+      : undefined;
+    out.push({ ...card, id, title, hidden: !!card.hidden, data: completeData(card.type, card.data, lang), ...(parts?.length ? { parts } : { parts: undefined }) });
+  }
+  if (!heroDone) out.unshift({ id: "hero", type: "hero", data: baseData(base, "hero") as Config["hero"] });
+  return out;
+}
+
+// v1 repository setup -> v2 cards. Every saved field lands on the matching card; the three code
+// cards become one commands card with three groups, as the roadmap describes.
+function migrateCards(c: Config, base: Config, lang: Lang): RepoCard[] {
+  const hidden = new Set((c.hidden ?? []).map(String));
+  const legacyOrder = ["hero", "buttons", "repostats", "features", "screenshots", "install", "build", "usage", "shortcuts", "architecture", "languages", "contributing", "license", "divider-wave", "socials"];
+  const order = (c.order ?? []).length ? (c.order as string[]).filter((b) => b !== "wave") : legacyOrder;
+  const cards: RepoCard[] = [];
+  const hid = (legacy: string, card: RepoCard): RepoCard => (hidden.has(legacy) ? { ...card, hidden: true } : card);
+  const cmdIds = ["install", "build", "usage"] as const;
+  const isCmd = (b: string) => (cmdIds as readonly string[]).includes(b);
+  const cmdList = order.filter(isCmd);
+  const cmdGroups = (cmdList.length ? cmdList : cmdIds).map((id) => {
+    const src = c[id as "install"];
+    return { label: src?.title || defaultTitle("commands", lang), language: "bash", caption: src?.caption || undefined, lines: src?.lines ?? [] };
+  });
+  let cmdDone = false;
+  const dividers = c.dividers ?? [];
+  const hadWave = ((c.order ?? []) as string[]).includes("wave");
+  if (hadWave && !dividers.some((x) => x.id === "wave")) dividers.push({ ...WAVE });
+
+  for (const b of order) {
+    if (b === "hero") {
+      cards.push(hid(b, { id: "hero", type: "hero", data: { ...(base.hero as Config["hero"]), ...(c.hero ?? {}) } }));
+      continue;
+    }
+    if (isCmd(b)) {
+      if (cmdDone) continue;
+      cmdDone = true;
+      const allHidden = (cmdList.length ? cmdList : cmdIds).every((id) => hidden.has(id));
+      cards.push({ id: "commands", type: "commands", title: defaultTitle("commands", lang), hidden: allHidden, data: { caption: "", groups: cmdGroups } });
+      continue;
+    }
+    if (b.startsWith("divider-")) {
+      const dv = dividers.find((x) => `divider-${x.id}` === b);
+      if (dv) cards.push(hid(b, { id: b, type: "divider", data: dv }));
+      continue;
+    }
+    switch (b) {
+      case "socials":
+        cards.push(hid(b, { id: "socials", type: "socials", data: { ...(base.socials as Config["socials"]), ...(c.socials ?? {}) } }));
+        break;
+      case "buttons":
+        cards.push(hid(b, { id: "buttons", type: "buttons", data: { ...(base.buttons as Config["buttons"]), ...(c.buttons ?? {}) } }));
+        break;
+      case "repostats": {
+        const s = c.repostats;
+        const def = baseData(base, "tiles") as TilesData;
+        cards.push(hid(b, {
+          id: "tiles", type: "tiles", title: s?.title ?? defaultTitle("tiles", lang),
+          data: { ...def, ...(s ?? {}), tiles: tilesOf(s?.tiles, def.tiles, (s ?? {}) as Record<string, unknown>, { stars: "stars", forks: "forks", issues: "issues", release: "release" }) },
+        }));
+        break;
+      }
+      case "features":
+        cards.push(hid(b, { id: "list", type: "list", title: c.features?.title ?? defaultTitle("list", lang), data: { groups: c.features?.groups ?? [] } }));
+        break;
+      case "screenshots": {
+        const s = c.screenshots;
+        cards.push(hid(b, { id: "gallery", type: "gallery", title: s?.title ?? defaultTitle("gallery", lang), data: { caption: s?.caption ?? "", layout: s?.layout === "grid" ? "grid" : "carousel", items: s?.items ?? [] } }));
+        break;
+      }
+      case "shortcuts":
+        cards.push(hid(b, { id: "shortcuts", type: "shortcuts", title: c.shortcuts?.title ?? defaultTitle("shortcuts", lang), data: { items: c.shortcuts?.items ?? [] } }));
+        break;
+      case "architecture": {
+        const a = c.architecture;
+        cards.push(hid(b, { id: "tree", type: "tree", title: a?.title ?? defaultTitle("tree", lang), data: { tree: a?.tree ?? (a?.items ? treeOf(a.items) : ""), source: "manual" } }));
+        break;
+      }
+      case "languages":
+        cards.push(hid(b, { id: "languages", type: "languages", title: c.languages?.title ?? defaultTitle("languages", lang), data: {} }));
+        break;
+      case "contributing": {
+        const co = c.contributing;
+        const items: InfoCard[] = co?.cards ?? [
+          { icon: "handshake", title: co?.contributeTitle ?? defaultTitle("contributing", lang), text: co?.text ?? "" },
+          { icon: "translate", title: co?.translateTitle ?? "Translate", text: co?.translate ?? "" },
+        ].filter((x) => x.text.trim());
+        cards.push(hid(b, { id: "contributing", type: "contributing", title: co?.title ?? defaultTitle("contributing", lang), data: { cards: items } }));
+        break;
+      }
+      case "license": {
+        const s = c.license;
+        cards.push(hid(b, { id: "license", type: "license", title: s?.title ?? defaultTitle("license", lang), data: { name: s?.name ?? "", text: s?.text ?? "" } }));
+        break;
+      }
+    }
+  }
+  for (const dv of dividers) {
+    const id = `divider-${dv.id}`;
+    if (!cards.some((k) => k.id === id)) cards.push(hid(id, { id, type: "divider", data: dv }));
+  }
+  if (!cards.some((k) => k.type === "hero")) cards.unshift({ id: "hero", type: "hero", data: { ...(base.hero as Config["hero"]), ...(c.hero ?? {}) } });
+  return cards;
+}
+
 // Streak
 export function streakOf(counts: number[], todayIncluded = true) {
   let longest = 0;
@@ -318,38 +633,20 @@ export function streakOf(counts: number[], todayIncluded = true) {
 }
 
 // Files
-export function slug(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x";
-}
-
-export function buttonUrl(c: Config, url: string) {
-  return url || (c.mode === "repo" ? `https://github.com/${c.login}/${c.repoName}` : `https://github.com/${c.login}`);
-}
-
 // Generated files live in assets/ for a profile and in .readme/ for a repository, to keep the project root clean.
 export const assetDir = (c: Config) => (c.mode === "repo" ? ".readme/assets" : "assets");
 export const outputPath = (c: Config, path: string) => (c.mode === "repo" ? path.replace(/^assets\//, ".readme/assets/") : path);
 
 export function usedIcons(c: Config, d: Data) {
   const names = new Set<string>(["favorite", "code", "monitoring", "star", "commit", "book_2", "group", "arrow_outward", "person", ...AUTO_ICONS]);
-  for (const x of c.hero.chips) names.add(x.icon);
-  for (const g of c.about.groups) for (const x of g.items) names.add(x.icon);
-  for (const g of c.stack.groups) for (const x of g.items) names.add(x.icon);
-  for (const x of c.buttons.items) names.add(x.icon);
-  for (const x of c.socials.items) names.add(x.icon);
   names.add("local_fire_department");
   for (const m of Object.values(TILE_META)) names.add(m.icon);
-  if (c.mode === "repo") {
-    for (const n of [...TREE_ICONS, "image", "photo_library", "play_arrow", "fork_right", "bug_report", "sell", "check_circle", "cancel", "sync", "schedule", "bolt", "download", "build", "play_arrow", "keyboard", "account_tree", "folder", "description", "handshake", "translate", "gavel", ...FEATURE_ICON_NAMES]) names.add(n);
-    for (const g of c.features.groups) for (const x of g.items) names.add(x.icon);
-  }
-  for (const x of c.dividers) if (x.icon) names.add(x.icon);
   names.add("trophy");
-  names.add(c.hero.avatarIcon || "person");
-  for (const t of [...c.stats.tiles, ...c.streak.tiles, ...c.overview.tiles, ...c.repostats.tiles]) names.add(tileIcon(t));
-  for (const x of c.contributing.cards) names.add(x.icon);
-  for (const o of Object.values(c.projects.overrides)) if (o.icon) names.add(o.icon);
-  projectList(c, d).forEach((r, n) => names.add(projectView(c, r, n).icon));
+  for (const n of [...SECTION_ICONS, ...FEATURE_ICON_NAMES]) names.add(n);
+  for (const card of c.cards ?? []) {
+    names.add(card.look?.icon ?? CARDS[card.type].icon);
+    for (const x of sectionsOf(card)) for (const n of CARDS[x.type].icons(x.data, d)) names.add(n);
+  }
   return [...names].filter(Boolean);
 }
 
@@ -379,53 +676,170 @@ export function withFill(icons: Icons): Icons {
   return hit;
 }
 
-// Opt-in blocks render only while they are in the layout.
-function shown(c: Config, id: BlockId) {
-  return c.order.includes(id) && !c.hidden.includes(id);
+// What the frame needs to know about a card: its heading and the sections under it.
+function framed(card: RepoCard): FrameInput {
+  const own = card.type === "cta" ? (card.data as CtaData) : null;
+  const look = { ...(own?.align === "center" ? { align: "center" as const } : {}), ...card.look };
+  // A banner is one low line, so it brings its own heading.
+  const slim = own?.layout === "banner" && look.width !== "half" && !card.note?.trim() && !!(card.title?.trim() || own.body.trim());
+  return {
+    slim,
+    title: card.title ?? "",
+    note: card.note ?? "",
+    icon: look.icon || own?.icon || CARDS[card.type].icon,
+    look,
+    sections: sectionsOf(card).map((x) => withLabel(x.title, (ctx, box) => CARDS[x.type].section!(ctx, x.data, box))),
+  };
 }
 
-export function render(c: Config, d: Data, all: Icons, avatar: string | null, themes: ("light" | "dark")[] = ["light", "dark"]) {
+// One row of the README as it is cut into linked pictures: a whole card, or two halves side by side.
+interface CutRow {
+  name: string;
+  tiles: Slice[];
+  paint: (tile: Slice) => string;
+}
+
+const APART = 840 - HALF; // where the right one of two halves starts
+
+const cardUrl = (card: RepoCard) => card.look?.url?.trim() || undefined;
+
+// Lays out the pictures of a row, or returns null when it has no links and stays as it is.
+function cutRow(c: Config, row: { name: string; title: string; url?: string; art: Framed }[]): CutRow | null {
+  if (!row.some((x) => x.art.hot.length)) return null;
+  const tall = Math.max(...row.map((x) => x.art.height));
+  const width = row.length > 1 ? 840 : row[0].art.width;
+  const hots: Hot[] = row.flatMap((x, n) => x.art.hot.map((k) => ({ ...k, x: k.x + n * APART })));
+  const zones: Zone[] = row.map((x, n) => ({ x: n * APART, w: row.length > 1 ? (n ? HALF : APART) : width, url: x.url, alt: x.title }));
+  // A card that leads nowhere but to its own viewer page stays in one piece, so that page shows all of it.
+  const alone = hots.length === 1 && row.length === 1 && !row[0].url && hots[0].url.startsWith(VIEW);
+  const tiles = alone ? [{ x: 0, y: 0, w: width, h: tall, url: hots[0].url, alt: row[0].title || hots[0].alt }] : cutTiles(width, tall, hots, zones);
+  // The first plain tile speaks for the card; the others are silent to a screen reader.
+  const first = tiles.find((x) => !x.alt);
+  if (first) first.alt = row.map((x) => x.title).filter(Boolean).join(", ");
+  // A press on a gallery opens the page that leafs through it, reading the slice the pictures ended up in.
+  for (const t of tiles) {
+    if (!t.url?.startsWith(VIEW)) continue;
+    const uid = t.url.slice(VIEW.length);
+    const box = hots.find((x) => x.pic === uid);
+    const at = box ? tiles.findIndex((x) => box.x + box.w / 2 >= x.x && box.x + box.w / 2 < x.x + x.w && box.y + box.h / 2 >= x.y && box.y + box.h / 2 < x.y + x.h) : -1;
+    t.url = at < 0 ? undefined : viewUrl(SITE_URL, `${rawDir(c)}/${sliceName(row[0].name, at)}-light.svg`, uid);
+  }
+  let whole = "";
+  let css = "";
+  const body = () => {
+    if (!whole) {
+      whole = row.map((x, n) => (n ? `<g transform="translate(${APART} 0)">${shiftPieces(x.art.body(tall), APART, 0)}</g>` : x.art.body(tall))).join("");
+      css = row.map((x) => x.art.css).join("");
+    }
+    return whole;
+  };
+  return { name: row[0].name, tiles, paint: (t) => svg(t.w, t.h, onlyPieces(body(), t), t.alt ?? "", c.motion, css, t) };
+}
+
+// The GitHub repositories the project cards know by address only, as "owner/name".
+export const linkedKeys = (c: Config): string[] => [
+  ...new Set((c.cards ?? []).flatMap(sectionsOf).filter((x) => x.type === "projects").flatMap((x) => (x.data as ProjectsData).custom ?? []).map((r) => githubKey(r.url)).filter((k): k is string => !!k)),
+];
+
+// The repository a profile README lives in.
+export const PROFILE_README = (c: Config) => (c.kind === "org" ? ".github" : c.login);
+
+// Where the pictures of the README end up, as the address of a raw file names it.
+const rawDir = (c: Config) =>
+  c.mode === "repo" ? `${c.login}/${c.repoName}/HEAD/.readme/assets` : c.kind === "org" ? `${c.login}/.github/HEAD/profile/assets` : `${c.login}/${c.login}/HEAD/assets`;
+
+const sliceName = (name: string, n: number) => `${name}-p${n + 1}`;
+
+// The cards of a row, laid out.
+const framedRow = (ctx: Ctx, row: RepoCard[], names: Map<string, string>) =>
+  row.map((card) => ({ name: names.get(card.id)!, title: card.title || card.type, url: cardUrl(card), art: frame(ctx, framed(card), names.get(card.id)!) }));
+
+// The clickable areas of every card, for the app to lay over its preview.
+export function hotsOf(rawC: Config, d: Data): Map<string, { w: number; h: number; hot: Hot[] }> {
+  const c = resolveConfig(rawC, varsOf(rawC, d));
+  const out = new Map<string, { w: number; h: number; hot: Hot[] }>();
+  const ctx = plainCtx(c, d);
+  const names = cardNames(c);
+  for (const row of cardRows(c, d)) {
+    if (!CARDS[row[0].type].section) continue;
+    const cards = framedRow(ctx, row, names);
+    const tall = Math.max(...cards.map((x) => x.art.height));
+    cards.forEach((x, n) => out.set(row[n].id, { w: x.art.width, h: tall, hot: x.art.hot }));
+  }
+  return out;
+}
+
+// Galleries turned to another picture, by the name their clickable areas carry. For looking only, never saved.
+export type Steps = Record<string, { start: number; phase: number }>;
+
+export function withSteps(c: Config, steps: Steps): Config {
+  if (!Object.keys(steps).length) return c;
+  const names = cardNames(c);
+  const cards = (c.cards ?? []).map((card) => {
+    const at = (n: number) => steps[`${names.get(card.id)}-${n}`];
+    const own = card.type === "gallery" && at(0) ? { ...card, data: { ...(card.data as GalleryData), ...at(0) } } : card;
+    if (!card.parts?.some((x, n) => x.type === "gallery" && at(n + 1))) return own;
+    return { ...own, parts: card.parts.map((x, n) => (x.type === "gallery" && at(n + 1) ? { ...x, data: { ...(x.data as GalleryData), ...at(n + 1) } } : x)) };
+  });
+  return { ...c, cards };
+}
+
+// Sizes do not depend on the palette or the icons, so a layout alone can do without both.
+const plainCtx = (c: Config, d: Data): Ctx => ({ c, d, p: palette(c.seed, c.scheme, false), i: { symbol: {}, brand: {} } });
+
+// cut: cards with links come out as the linked pictures the README is made of, instead of as one picture.
+export function render(rawC: Config, d: Data, all: Icons, avatar: string | null, themes: ("light" | "dark")[] = ["light", "dark"], cut = false) {
+  // {{variables}} are resolved here, so the app preview, the CLI and CI all render the same words.
+  const c = resolveConfig(rawC, varsOf(rawC, d));
   const icons = c.iconFill === false ? all : withFill(all);
   const files: Record<string, string> = {};
-  const repos = projectList(c, d);
   for (const theme of themes) {
     const p = palette(c.seed, c.scheme, theme === "dark");
     const ctx = { c, d, p, i: icons };
     const put = (name: string, svg: string) => (files[`assets/${name}-${theme}.svg`] = svg);
-    put("hero", hero(ctx, avatar));
-    if (c.mode === "repo") {
-      put("repostats", repostats(ctx));
-      put("features", features(ctx));
-      put("screenshots", screenshots(ctx));
-      put("install", install(ctx));
-      put("build", build(ctx));
-      put("usage", usage(ctx));
-      put("shortcuts", shortcuts(ctx));
-      put("architecture", architecture(ctx));
-      put("languages", languages(ctx));
-      put("contributing", contributing(ctx));
-      put("license", license(ctx));
-        for (const [name, svg] of Object.entries(socials(ctx))) put(name, svg);
-      for (const [name, svg] of Object.entries(buttons(ctx))) put(name, svg);
-      put("credit", credit(ctx));
-      for (const dv of c.dividers) if (shown(c, `divider-${dv.id}`)) put(`divider-${dv.id}`, divider(ctx, dv));
-      continue;
+    const names = cardNames(c);
+    for (const row of cardRows(c, d)) {
+      const [card] = row;
+      const name = names.get(card.id)!;
+      if (card.type === "hero") put(name, hero(ctx, card.data as Config["hero"], avatar));
+      else if (card.type === "divider") put(name, divider(ctx, card.data as Divider));
+      else if (!CARDS[card.type].section) {
+        const pieces = card.type === "socials" ? socials(ctx, card.data as Config["socials"], rowPrefix(name)) : buttons(ctx, card.data as Config["buttons"], rowPrefix(name));
+        for (const [piece, svg] of Object.entries(pieces)) put(piece, svg);
+      } else {
+        const cards = framedRow(ctx, row, names);
+        const slices = cut ? cutRow(c, cards) : null;
+        if (slices) {
+          slices.tiles.forEach((t, n) => put(sliceName(slices.name, n), slices.paint(t)));
+          continue;
+        }
+        // Cards that share a row are painted as tall as the taller one.
+        const tall = Math.max(...cards.map((x) => x.art.height));
+        for (const x of cards) put(x.name, x.art.paint(tall));
+      }
     }
-    put("about", about(ctx));
-    put("stack", stack(ctx));
-    put("stats", stats(ctx));
-    put("streak", streak(ctx));
-    for (const [name, svg] of Object.entries(socials(ctx))) put(name, svg);
-    for (const [name, svg] of Object.entries(buttons(ctx))) put(name, svg);
     put("credit", credit(ctx));
-    if (shown(c, "overview")) put("overview", overview(ctx));
-    if (shown(c, "contrib")) put("contrib", contrib(ctx));
-    if (shown(c, "heatmap")) put("heatmap", heatmap(ctx));
-    for (const dv of c.dividers) if (shown(c, `divider-${dv.id}`)) put(`divider-${dv.id}`, divider(ctx, dv));
-    repos.forEach((r, n) => put(`project-${slug(r.name)}`, card(ctx, r, n)));
   }
   return files;
 }
+
+// A gallery shot can name a repository path instead of carrying an embedded picture. The app fetches
+// and shrinks those in the browser, the CLI and CI read them from the checkout; this puts the fetched
+// pictures onto the copy that is about to be rendered. The setup itself keeps the paths.
+export function withShotImages(c: Config, images: Record<string, string>): Config {
+  if (!Object.keys(images).length) return c;
+  return mapSections<GalleryData>(c, "gallery", (g) => {
+    const wanted = (s: Shot) => !s.image && !!s.path && !!images[s.path];
+    return g.items.some(wanted) ? { ...g, items: g.items.map((s) => (wanted(s) ? { ...s, image: images[s.path!] } : s)) } : g;
+  });
+}
+
+// Repository paths the galleries name but have no picture for yet.
+export const shotPaths = (c: Config) => [...new Set(allSections(c, "gallery").flatMap((x) => (x.data as GalleryData).items.filter((s) => s.path && !s.image).map((s) => s.path!)))];
+
+// Puts a freshly read tree into every tree that follows the repository.
+export const withTree = (c: Config, tree: string) => mapSections<TreeData>(c, "tree", (x) => (x.source === "auto" && x.tree !== tree ? { ...x, tree } : x));
+export const followsTree = (c: Config) => allSections(c, "tree").some((x) => (x.data as TreeData).source === "auto");
 
 // Readme
 function linkRow(files: Record<string, string>, prefix: string, links: { url: string; alt: string }[], loose: string, sep: string, pic: Pic) {
@@ -441,20 +855,23 @@ function linkRow(files: Record<string, string>, prefix: string, links: { url: st
   return links.map((l, n) => `<a href="${esc(l.url)}">${pic(`${prefix}-${n + 1}`, l.alt, loose)}</a>`).join(sep);
 }
 
-type Pic = (name: string, alt: string, width?: string) => string;
+type Pic = (name: string, alt: string, width?: string, align?: string) => string;
 
-const picIn = (dir: string): Pic => (name, alt, width = "100%") =>
+const picIn = (dir: string): Pic => (name, alt, width = "100%", align) =>
   `<picture><source media="(prefers-color-scheme: dark)" srcset="${dir}/${name}-dark.svg">` +
-  `<img src="${dir}/${name}-light.svg" width="${width}" alt="${esc(alt)}"></picture>`;
+  `<img src="${dir}/${name}-light.svg" width="${width}"${align ? ` align="${align}"` : ""} alt="${esc(alt)}"></picture>`;
 
-// The text to copy: without the "$" prompts people paste in.
-export const commands = (lines: string[]) => lines.filter((l) => l.trim()).map((l) => l.replace(/^\s*\$\s+/, "")).join("\n");
+const linked = (url: string | undefined, img: string) => (url ? `<a href="${esc(url)}">${img}</a>` : img);
 
-function codeBlock(code: string, title: string) {
-  const label = /[\u0400-\u04ff]/.test(title) ? "Скопировать" : "Copy";
+// The linked pictures of a row, edge to edge: nothing may stand between them.
+const slicesOf = (cut: CutRow, pic: Pic) =>
+  cut.tiles.map((t, n) => linked(t.url, pic(sliceName(cut.name, n), t.alt ?? "", `${(Math.floor((t.w / 840) * 100000) / 1000).toFixed(3)}%`, "top"))).join("");
+
+// GitHub's own code block, which comes with a copy button of its own.
+function codeBlock(code: string, language: string) {
   // The fence is longer than any run of backticks inside it.
   const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-  return `<details><summary>${label}</summary>\n<div align="left">\n\n${fence}bash\n${code}\n${fence}\n\n</div>\n</details>`;
+  return `<div align="left">\n\n${fence}${language.trim()}\n${code}\n${fence}\n\n</div>`;
 }
 
 // Placeholder pictures for the demo repository.
@@ -469,50 +886,54 @@ function demoShots(ru: boolean): Shot[] {
   ];
 }
 
-// A card with nothing in it is left out of a repository README.
-function hasContent(c: Config, id: BlockId) {
-  if (id === "install" || id === "build" || id === "usage") return c[id].lines.some((l) => l.trim());
-  if (id === "shortcuts") return c.shortcuts.items.some((x) => x.keys.trim());
-  if (id === "architecture") return !!c.architecture.tree.trim();
-  if (id === "features") return c.features.groups.some((g) => g.items.length);
-  if (id === "screenshots") return c.screenshots.items.length > 0;
-  if (id === "contributing") return c.contributing.cards.some((x) => x.title.trim() || x.text.trim());
-  if (id === "license") return !!(c.license.name.trim() || c.license.text.trim());
-  return true;
+// The commands a card asks to have written under it as code blocks.
+export const codeUnder = (card: RepoCard): { language: string; text: string }[] =>
+  sectionsOf(card)
+    .filter((x) => x.type === "commands" && (x.data as CommandsData).copy === "block")
+    .flatMap((x) => (x.data as CommandsData).groups)
+    .filter((g) => g.lines.some((l) => l.trim()))
+    .map((g) => ({ language: g.language, text: codeText(g) }));
+
+// The language switcher at the top of a multilingual README. Native markdown, because links
+// inside an SVG cannot be clicked on GitHub.
+function switcher(c: Config): string | null {
+  const i18n = c.i18n;
+  if (!i18n || i18n.locales.length < 2) return null;
+  const locFile = (loc: string) => (loc === i18n.default ? "README.md" : `README.${loc}.md`);
+  const links = i18n.locales.map((loc) => `<a href="${esc(locFile(loc))}">${esc(loc.toUpperCase())}</a>`);
+  if (i18n.switcher === "details") return `<details>\n<summary><b>Language</b></summary>\n\n${links.join(" &nbsp;·&nbsp; ")}\n\n</details>`;
+  return links.join(" &nbsp;·&nbsp; ");
 }
 
-export function readme(c: Config, d: Data, files: Record<string, string>) {
-  const repos = c.mode === "repo" ? [] : projectList(c, d);
+export function readme(rawC: Config, d: Data, files: Record<string, string>) {
+  const c = resolveConfig(rawC, varsOf(rawC, d));
   const pic = picIn(assetDir(c));
   const parts: string[] = [];
-  for (const id of c.order) {
-    if (c.hidden.includes(id)) continue;
-    if (c.mode === "repo" && (!hasContent(c, id) || (id === "languages" && !d.languages.length))) continue;
-    if (id === "hero") parts.push(pic("hero", `${c.hero.greeting} ${c.hero.name || (c.mode === "repo" ? c.repoName : c.login)}`));
-    if (c.mode === "repo" && ["repostats", "features", "screenshots", "install", "build", "usage", "shortcuts", "architecture", "languages", "contributing", "license"].includes(id)) {
-      parts.push(pic(id, c[id as "install"].title));
-    }
-    // Text in a picture cannot be copied, so the commands are also folded away under the card.
-    if (c.mode === "repo" && (id === "install" || id === "build" || id === "usage")) parts.push(codeBlock(commands(c[id].lines), c[id].title));
-    if (id === "about") parts.push(pic("about", c.about.title));
-    if (id === "stack") parts.push(pic("stack", c.stack.title));
-    if (id === "stats") parts.push(pic("stats", c.stats.title));
-    if (id === "overview") parts.push(pic("overview", c.overview.title));
-    if (id === "contrib") parts.push(pic("contrib", c.contrib.title));
-    if (id === "heatmap") parts.push(pic("heatmap", c.heatmap.title));
-    if (id.startsWith("divider-")) parts.push(pic(id, c.dividers.find((x) => `divider-${x.id}` === id)?.text || "divider"));
-    if (id === "streak") parts.push(pic("streak", c.streak.title));
-    if (id === "socials" && c.socials.items.length) {
-      const links = c.socials.items.map((s) => ({ url: s.url, alt: s.icon.replace("brand:", "") }));
-      parts.push(linkRow(files, "social", links, c.socials.variant === "chip" ? "auto" : "56", "&nbsp;", pic));
-    }
-    if (id === "projects") {
-      const cards = repos.map((r) => `<a href="${esc(r.url)}">${pic(`project-${slug(r.name)}`, r.name, "49%")}</a>`);
-      for (let n = 0; n < cards.length; n += 2) parts.push(cards.slice(n, n + 2).join("&nbsp;"));
-    }
-    if (id === "buttons" && c.buttons.items.length) {
-      const links = c.buttons.items.map((b) => ({ url: buttonUrl(c, b.url), alt: b.label }));
-      parts.push(linkRow(files, "button", links, "auto", "&nbsp;&nbsp;", pic));
+  const flat = plainCtx(c, d);
+  const top = switcher(c);
+  if (top) parts.push(top);
+  const names = cardNames(c);
+  for (const row of cardRows(c, d)) {
+    const cards = row.filter((card) => cardFilled(card, d));
+    if (!cards.length) continue;
+    const [card] = cards;
+    const name = names.get(card.id)!;
+    if (card.type === "hero") {
+      const h = card.data as Config["hero"];
+      parts.push(linked(h.url?.trim(), pic("hero", `${h.greeting} ${h.name || c.repoName || c.login}`)));
+    } else if (card.type === "divider") {
+      parts.push(pic(name, (card.data as Divider).text || "divider"));
+    } else if (card.type === "socials") {
+      const st = card.data as Config["socials"];
+      parts.push(linkRow(files, rowPrefix(name), st.items.map((s) => ({ url: s.url, alt: s.icon.replace("brand:", "") })), st.variant === "chip" ? "auto" : "56", "&nbsp;", pic));
+    } else if (card.type === "buttons") {
+      const links = (card.data as Config["buttons"]).items.map((b) => ({ url: buttonUrl(c, b.url), alt: b.label }));
+      parts.push(linkRow(files, rowPrefix(name), links, "auto", "&nbsp;&nbsp;", pic));
+    } else {
+      const cut = cutRow(c, framedRow(flat, cards, names));
+      if (cut) parts.push(slicesOf(cut, pic));
+      else parts.push(cards.map((k) => linked(cardUrl(k), pic(names.get(k.id)!, k.title || k.type, k.look?.width === "half" ? "49%" : "100%", "top"))).join("&nbsp;"));
+      for (const x of cards.flatMap(codeUnder)) parts.push(codeBlock(x.text, x.language));
     }
   }
   const from = c.mode === "repo" && c.repoName ? `${c.login}/${c.repoName}` : c.login;

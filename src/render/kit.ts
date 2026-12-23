@@ -10,7 +10,8 @@ export function esc(s: string) {
 }
 
 export function textWidth(s: string, size: number, weight = 400) {
-  const key = [400, 500, 600, 700].reduce((a, b) => (Math.abs(b - weight) < Math.abs(a - weight) ? b : a));
+  // Between two measured weights the heavier one counts, so text never turns out wider than its room.
+  const key = [400, 500, 600, 700].reduce((a, b) => (Math.abs(b - weight) <= Math.abs(a - weight) ? b : a));
   const table = METRICS[String(key)];
   let w = 0;
   for (const c of s) w += table[c] ?? 0.55;
@@ -21,40 +22,55 @@ export function textWidth(s: string, size: number, weight = 400) {
 export const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace";
 export const monoWidth = (s: string, size: number) => [...s].length * size * 0.6;
 
-export function monoFit(s: string, size: number, width: number) {
-  const max = Math.max(1, Math.floor(width / (size * 0.6)));
-  const chars = [...s];
-  return chars.length <= max ? s : chars.slice(0, max - 1).join("").trimEnd() + "…";
-}
-
-export function wrap(s: string, size: number, width: number, weight = 400, lines = 2) {
+// A word wider than the line is split, so a long address or name never runs out of its box.
+export function split(word: string, width: number, measure: (s: string) => number): string[] {
+  if (measure(word) <= width) return [word];
   const out: string[] = [];
   let cur = "";
-  for (const raw of s.split(/\s+/).filter(Boolean)) {
-    // A single word wider than the line (a long URL, say) is cut so it cannot overflow the card.
-    const word = textWidth(raw, size, weight) > width ? fit(raw, size, width, weight) : raw;
+  for (const ch of word) {
+    if (cur && measure(cur + ch) > width) {
+      // A break after a joint reads better than one in the middle of a name.
+      const joint = cur.search(/[-_/.:](?!.*[-_/.:])/);
+      const at = joint > cur.length * 0.5 ? joint + 1 : cur.length;
+      out.push(cur.slice(0, at));
+      cur = cur.slice(at) + ch;
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// Plain text set into as many lines as it takes.
+export function wrap(s: string, size: number, width: number, weight = 400): string[] {
+  const measure = (x: string) => textWidth(x, size, weight);
+  const out: string[] = [];
+  let cur = "";
+  for (const word of s.split(/\s+/).filter(Boolean).flatMap((x) => split(x, width, measure))) {
     const trial = cur ? `${cur} ${word}` : word;
-    if (textWidth(trial, size, weight) <= width || !cur) cur = trial;
+    if (!cur || measure(trial) <= width) cur = trial;
     else {
       out.push(cur);
       cur = word;
     }
   }
-  out.push(cur);
-  if (out.length > lines) {
-    out.length = lines;
-    let last = out[lines - 1];
-    while (textWidth(last + "…", size, weight) > width && last.includes(" ")) last = last.slice(0, last.lastIndexOf(" "));
-    out[lines - 1] = last + "…";
-  }
+  if (cur || !out.length) out.push(cur);
   return out;
 }
 
-export function fit(s: string, size: number, width: number, weight = 400) {
-  if (textWidth(s, size, weight) <= width) return s;
-  let t = s;
-  while (t.length > 1 && textWidth(t + "…", size, weight) > width) t = t.slice(0, -1);
-  return t.trimEnd() + "…";
+// Code set into lines: broken at a space where there is one far enough along, otherwise anywhere.
+// The first line may have less room than the ones after it.
+export function monoWrap(s: string, size: number, first: number, rest = first): string[] {
+  const out: string[] = [];
+  let left = [...s];
+  for (let n = 0; ; n++) {
+    const max = Math.max(4, Math.floor((n ? rest : first) / (size * 0.6)));
+    if (left.length <= max) return [...out, left.join("")];
+    const space = left.lastIndexOf(" ", max);
+    const at = space > max * 0.45 ? space : max;
+    out.push(left.slice(0, at).join(""));
+    left = left.slice(at);
+    while (left[0] === " ") left.shift();
+  }
 }
 
 export function mix(a: string, b: string, t: number) {
@@ -100,6 +116,13 @@ export function radiiPath(rs: number[], cx: number, cy: number, r: number) {
 
 export function shape(kind: ShapeName, cx: number, cy: number, r: number) {
   return radiiPath(radii(kind), cx, cy, r);
+}
+
+// A shape that turns in place. The outline of most shapes is not centred in its own bounding box, so an
+// invisible circle around the true centre gives the group a box to turn in without wandering.
+export function turning(kind: ShapeName, cx: number, cy: number, r: number, cls: string, fill: string, extra = "") {
+  if (!cls) return `<path d="${shape(kind, cx, cy, r)}" fill="${fill}"${extra}/>`;
+  return `<g class="${cls}"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none"/><path d="${shape(kind, cx, cy, r)}" fill="${fill}"${extra}/></g>`;
 }
 
 // Icons
@@ -203,6 +226,8 @@ export function txt(
   return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${fill}" text-anchor="${o.anchor ?? "start"}" style="${style}"${c}${o.extra ?? ""}>${esc(s)}</text>`;
 }
 
+export const lines = (list: string[], x: number, y: number, lh: number, size: number, fill: string, o: Parameters<typeof txt>[5] = {}) => list.map((s, n) => txt(x, y + n * lh, s, size, fill, o)).join("");
+
 export function pop(body: string, delay: number, cls = "pop") {
   return `<g class="${cls}" style="animation-delay:${delay.toFixed(2)}s">${body}</g>`;
 }
@@ -217,7 +242,6 @@ const CSS = `
 .grow{transform-box:fill-box;transform-origin:left center;animation:grow 1.1s cubic-bezier(.2,0,0,1) both}
 .wght{animation:wght 1.6s cubic-bezier(.2,0,0,1) .2s both}
 .wave{animation:wave 2.4s linear infinite}
-.zig{animation:zig .8s linear infinite}
 .blink{animation:blink 1s step-end infinite}
 @keyframes blink{50%{opacity:0}}
 @keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
@@ -228,10 +252,11 @@ const CSS = `
 @keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes wght{from{font-variation-settings:'ROND' 100,'wght' 400}to{font-variation-settings:'ROND' 100,'wght' 760}}
 @keyframes wave{from{transform:translateX(0)}to{transform:translateX(-48px)}}
-@keyframes zig{from{transform:translateX(0)}to{transform:translateX(-16px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}`;
 
-export function svg(w: number, h: number, body: string, title: string, motion = true, extra = "") {
+// Shows one window of a larger drawing when a view is given. The window is stretched to the pixel grid, so
+// neighbouring windows meet without a hairline between them.
+export function svg(w: number, h: number, body: string, title: string, motion = true, extra = "", view?: { x: number; y: number }) {
   const cyr = /[Ѐ-ӿ]/.test(body)
     ? `@font-face{font-family:R;src:url(data:font/woff2;base64,${FONT_CYR}) format('woff2');font-weight:400 800}`
     : "";
@@ -246,32 +271,31 @@ export function svg(w: number, h: number, body: string, title: string, motion = 
     (motion ? "" : "*{animation:none!important}");
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
-    `width="${+w.toFixed(2)}" height="${+h.toFixed(2)}" viewBox="0 0 ${+w.toFixed(2)} ${+h.toFixed(2)}" role="img" aria-label="${esc(title)}">` +
+    `width="${+w.toFixed(2)}" height="${+h.toFixed(2)}" viewBox="${view ? `${view.x} ${view.y}` : "0 0"} ${+w.toFixed(2)} ${+h.toFixed(2)}"${view ? ' preserveAspectRatio="none"' : ""} role="img" aria-label="${esc(title)}">` +
     `<title>${esc(title)}</title><style>${css}</style>${body}</svg>`
   );
 }
 
+// A label with an optional icon. One that is wider than its place gets more lines instead.
 export function chip(
   icons: Icons, p: Palette, x: number, y: number, label: string,
-  o: { icon?: string; delay?: number; h?: number; size?: number; style?: "tonal" | "outlined" } = {},
-): [string, number] {
-  const h = o.h ?? 36;
+  o: { icon?: string; delay?: number; h?: number; size?: number; style?: "tonal" | "outlined"; max?: number } = {},
+): [string, number, number] {
   const size = o.size ?? 15;
   const pad = 14;
-  const iw = o.icon ? 18 : 0;
-  const gap = o.icon ? 8 : 0;
-  const w = pad * 2 + iw + gap + textWidth(label, size, 500);
-  let bg: string;
-  let fg: string;
-  if (o.style === "tonal") {
-    bg = `<rect x="${x}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="10" fill="${p.secondaryContainer}"/>`;
-    fg = p.onSecondaryContainer;
-  } else {
-    bg = `<rect x="${x + 0.5}" y="${y + 0.5}" width="${(w - 1).toFixed(1)}" height="${h - 1}" rx="10" fill="${p.surfaceContainerLow}" stroke="${p.outlineVariant}"/>`;
-    fg = p.onSurfaceVariant;
-  }
-  let body = bg;
-  if (o.icon) body += icon(icons, o.icon, x + pad, y + (h - 18) / 2, 18, p.primary);
-  body += txt(x + pad + iw + gap, y + h / 2 + size * 0.36, label, size, fg, { weight: 500 });
-  return [pop(body, o.delay ?? 0), w];
+  const lead = pad + (o.icon ? 26 : 0);
+  const text = wrap(label, size, Math.max(40, (o.max ?? Infinity) - lead - pad), 500);
+  const lh = Math.round(size * 1.3);
+  const row = o.h ?? 36;
+  const h = row + (text.length - 1) * lh;
+  const w = lead + pad + Math.max(...text.map((t) => textWidth(t, size, 500)));
+  const tonal = o.style === "tonal";
+  const bg = tonal
+    ? `<rect x="${x}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="10" fill="${p.secondaryContainer}"/>`
+    : `<rect x="${x + 0.5}" y="${y + 0.5}" width="${(w - 1).toFixed(1)}" height="${h - 1}" rx="10" fill="${p.surfaceContainerLow}" stroke="${p.outlineVariant}"/>`;
+  const body =
+    bg +
+    (o.icon ? icon(icons, o.icon, x + pad, y + (row - 18) / 2, 18, p.primary) : "") +
+    lines(text, x + lead, y + row / 2 + size * 0.36, lh, size, tonal ? p.onSecondaryContainer : p.onSurfaceVariant, { weight: 500 });
+  return [pop(body, o.delay ?? 0), w, h];
 }

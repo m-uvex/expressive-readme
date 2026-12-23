@@ -1,4 +1,4 @@
-import type { Data, Lang, ShapeName, Tile, TileKind } from "./types";
+import type { Config, Data, Lang, ShapeName, Tile, TileKind } from "./types";
 
 // Stat cards are built from tiles. A kind picks the number; a custom tile carries its own text.
 export const TILE_KINDS: TileKind[] = ["stars", "contributions", "repos", "followers", "streak", "longest", "forks", "issues", "release", "watchers", "license", "language", "size", "updated", "custom"];
@@ -31,13 +31,15 @@ export function fmt(n: number) {
   return String(n);
 }
 
-function bytes(kb: number) {
+export function bytes(kb: number) {
   if (kb >= 1024 * 10) return `${Math.round(kb / 1024)} MB`;
   if (kb >= 1024) return `${(kb / 1024).toFixed(1)} MB`;
   return `${kb} KB`;
 }
 
-export function tileValue(t: Tile, d: Data): string {
+export const tileValue = (t: Tile, d: Data) => figure(t, d) + (t.unit?.trim() ? ` ${t.unit.trim()}` : "");
+
+function figure(t: Tile, d: Data): string {
   const r = d.repo;
   switch (t.kind) {
     case "stars": return fmt(d.stars);
@@ -55,6 +57,24 @@ export function tileValue(t: Tile, d: Data): string {
     case "size": return r?.size ? bytes(r.size) : "–";
     case "updated": return r?.updated ? r.updated.slice(0, 10) : "–";
     case "custom": return t.value ?? "";
+  }
+}
+
+// The page on GitHub a repository's figure comes from.
+const TILE_PAGES: Partial<Record<TileKind, string>> = { stars: "/stargazers", forks: "/forks", issues: "/issues", release: "/releases", watchers: "/watchers", updated: "/commits" };
+
+export function tileUrl(t: Tile, c: Config, d: Data): string | undefined {
+  if (t.url?.trim()) return t.url.trim();
+  const page = TILE_PAGES[t.kind];
+  if (c.mode === "repo") return page ? (d.repo?.url || `https://github.com/${c.login}/${c.repoName}`) + page : undefined;
+  const org = c.kind === "org";
+  const own = `https://github.com/${c.login}`;
+  const all = org ? `https://github.com/orgs/${c.login}` : own;
+  switch (t.kind) {
+    case "stars": return org ? `${all}/repositories?q=sort:stars` : `${own}?tab=repositories&sort=stargazers`;
+    case "repos": return org ? `${all}/repositories` : `${own}?tab=repositories`;
+    case "followers": return org ? `${all}/followers` : `${own}?tab=followers`;
+    case "contributions": case "streak": case "longest": return own;
   }
 }
 

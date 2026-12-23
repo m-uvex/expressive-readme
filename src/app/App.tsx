@@ -1,19 +1,25 @@
 import { hexFromArgb, sourceColorFromImage } from "@material/material-color-utilities";
-import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { projectList } from "../render/blocks";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type PointerEvent as Press, type CSSProperties, type ReactNode } from "react";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
-import { applyProfileParts, applyRepo, commands, defaults, readProfileReadme, palette, render, repoDefaults, REPO_URL, slug, usedIcons, withDefaults, type BlockId, type Config, type Data, type Lang, type Mode, type ShapeName } from "../render";
-import { buildZip, DEMO, DEMO_REPO, existingProfile, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, loadRepo, PROFILE_REPO, profileFiles, store } from "./data";
-import { existingReadme, install, InstallError, requestCode, submitToken, waitForToken, whoami, type DeviceCode } from "./install";
+import { allSections, applyProfileParts, applyRepo, cardFilled, cardNames, CARDS, codeUnder, defaults, fetchTree, followsTree, galleryStep, hotsOf, linkedKeys, mapSections, putTodos, readProfileReadme, readTodos, palette, render, repoDefaults, REPO_URL, resolveConfig, rowPrefix, shotPaths, tokenGroups, usedIcons, varsOf, withDefaults, withShotImages, withSteps, withTree, type Config, type Data, type GalleryData, type Hot, type Lang, type ListData, type Mode, type Repo, type RepoCard, type ShapeName, type Steps, type Todos, type TreeData } from "../render";
+import { buildZip, DEMO, DEMO_REPO, DEMO_TODO, existingProfile, fetchLinked, fetchShotImages, fetchText, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, loadRepo, PROFILE_REPO, profileFiles, store } from "./data";
+import { checkUpdates, existingReadme, install, InstallError, requestCode, submitToken, useDeployKey as addDeployKey, usePulls as allowPulls, waitForToken, whoami, type DeviceCode, type Updates } from "./install";
 import { SheetBody, type SheetId } from "./editors";
 import { DICTS, type Dict } from "./i18n";
-import { bouncy, Button, Glyph, IconButton, Morph, Segmented, spring, useCycle } from "./ui";
+import { duplicate, fromPreset } from "./library";
+import { RepoPreview, type Listing } from "./preview";
+import { SavedMenu } from "./saved";
+import { addressOf, dropSave, getSave, isPrivate, keyOf, lastKey, listSaves, save, saveKey, setAside, setLast, setPrivate, type Save, type View } from "./saves";
+import { cardItems, Library, Outline, Sidebar, type SideTab } from "./sidebar";
+import { TagContext } from "./tags";
+import { bouncy, Button, Glyph, IconButton, Morph, Segmented, spring, Switch, useCycle } from "./ui";
 
 type Theme = "system" | "light" | "dark";
 const DEMO_LOGIN = "nova";
 const DEMO_REPO_NAME = "pixel-garden";
-const CONFIG_KEY = { profile: "ep:config", repo: "ep:config:repo" } as const;
+const OLD_BLOCKS = ["hero", "socials", "about", "stack", "projects", "stats", "overview", "contrib", "heatmap", "streak", "divider-wave", "buttons"];
+const DEMO_LISTING: Listing = { dirs: ["public", "src"], files: ["LICENSE", "TODO.md", "package.json"] };
 const CYCLE: ShapeName[] = ["cookie", "clover", "sunny", "flower", "gem", "soft", "cookie12"];
 
 // Storage
@@ -40,17 +46,20 @@ function initialLang(): Lang {
 const demoConfig = (mode: Mode, lang: Lang) => (mode === "repo" ? repoDefaults(DEMO_LOGIN, DEMO_REPO_NAME, lang) : defaults(DEMO_LOGIN, lang));
 
 function migrate(c: Config | null, lang: Lang, mode: Mode = "profile"): Config {
-  if (!c || c.version !== 1) return demoConfig(mode, lang);
+  // v1 saves one block per key; v2 saves a list of cards. Both open; v2 passes through as is.
+  if (!c || (c.version !== 1 && c.version !== 2 && !Array.isArray(c.cards))) return demoConfig(mode, lang);
   return withDefaults({ ...c, mode: c.mode ?? mode }, lang);
 }
 
-// Each mode keeps its own setup, data and address, so switching back restores what was there.
-interface Snapshot {
-  config: Config;
-  data: Data;
-  avatar: string | null;
-  exact: boolean;
-  input: string;
+const isDemoOf = (c: Config) => c.login === DEMO_LOGIN && (c.mode !== "repo" || c.repoName === DEMO_REPO_NAME);
+
+// What a mode had open last, or the newest setup it has, or the demo.
+function lastSetup(view: View, lang: Lang): Config {
+  const mode = view === "profile" ? "profile" : "repo";
+  const own = listSaves().filter((x) => (x.config.mode === "repo") === (mode === "repo") && !x.copy && isPrivate(x.key) === (view === "private"));
+  const last = lastKey(view) ?? "";
+  const found = isPrivate(last) === (view === "private") ? getSave(last) : null;
+  return migrate((found ?? own[0])?.config ?? null, lang, mode);
 }
 
 function retranslate<T>(value: T, from: unknown, to: unknown): T {
@@ -68,9 +77,15 @@ function retranslate<T>(value: T, from: unknown, to: unknown): T {
 }
 
 // Share
+// Uploaded pictures and embedded screenshots are far too large for a link, so the link leaves them
+// out; repository-path shots survive, they are just paths.
+function stripHeavy(c: Config): Config {
+  const light = mapSections<GalleryData>(c, "gallery", (g) => ({ ...g, items: (g.items ?? []).map((x) => (x.image?.startsWith("data:") ? { path: x.path, caption: x.caption } : x)) }));
+  return mapSections<Config["hero"]>(light, "hero", (h) => ({ ...h, avatarImage: undefined }));
+}
+
 function encode(c: Config) {
-  // Uploaded pictures are far too large for a link, so the link leaves them out.
-  const bin = deflateSync(strToU8(JSON.stringify({ ...c, hero: { ...c.hero, avatarImage: undefined }, screenshots: { ...c.screenshots, items: [] } })), { level: 9 });
+  const bin = deflateSync(strToU8(JSON.stringify(stripHeavy(c))), { level: 9 });
   let s = "";
   for (const b of bin) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -90,23 +105,25 @@ function sharedFromHash() {
   return m ? decode(m[1]) : null;
 }
 
+// Somebody else's look on a fresh profile: colors, the order of the cards and how each one is drawn, but
+// none of their words.
 function remixFrom(theirs: Config, lang: Lang, login: string): Config {
   const base = defaults(login, lang);
-  return {
-    ...base,
-    seed: theirs.seed ?? base.seed,
-    seedFromAvatar: false,
-    scheme: theirs.scheme ?? base.scheme,
-    motion: theirs.motion ?? base.motion,
-    order: theirs.order ?? base.order,
-    hidden: theirs.hidden ?? base.hidden,
-    hero: {
-      ...base.hero,
-      avatarShape: theirs.hero?.avatarShape ?? base.hero.avatarShape,
-      avatarMotion: theirs.hero?.avatarMotion ?? base.hero.avatarMotion,
-      typing: theirs.hero?.typing ?? base.hero.typing,
-    },
-  };
+  const look = { ...base, seed: theirs.seed ?? base.seed, seedFromAvatar: false, scheme: theirs.scheme ?? base.scheme, motion: theirs.motion ?? base.motion };
+  if (theirs.mode === "repo") return look;
+  const cards = migrate(theirs, lang).cards ?? [];
+  const like = (card: RepoCard) => cards.findIndex((k) => k.id === card.id && k.type === card.type);
+  const styled = (base.cards ?? []).map((card) => {
+    const from = cards[like(card)];
+    if (!from) return { ...card, hidden: card.type !== "hero" };
+    if (card.type === "hero") {
+      const { avatarShape, avatarMotion, haloShape, typing, decor } = from.data as Config["hero"];
+      return { ...card, data: { ...card.data, avatarShape, avatarMotion, haloShape, typing, decor } as RepoCard["data"] };
+    }
+    const layout = (from.data as { layout?: string }).layout;
+    return { ...card, hidden: from.hidden, look: from.look, data: (layout ? { ...card.data, layout } : card.data) as RepoCard["data"] };
+  });
+  return { ...look, cards: styled.sort((a, b) => like(a) - like(b)) };
 }
 
 // Preview
@@ -141,14 +158,22 @@ function useDark(theme: Theme) {
 }
 
 function useWide() {
-  const [wide, setWide] = useState(() => innerWidth >= 1100);
+  const [wide, setWide] = useState(() => innerWidth > 900);
   useEffect(() => {
-    const on = () => setWide(innerWidth >= 1100);
+    const on = () => setWide(innerWidth > 900);
     addEventListener("resize", on);
     return () => removeEventListener("resize", on);
   }, []);
   return wide;
 }
+
+type Opening = "refresh" | "open" | "refill";
+// A button in the message at the bottom.
+interface Offer {
+  label: string;
+  run: () => void;
+}
+const NO_TODOS: { key: string; files: Todos } = { key: "", files: new Map() };
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
 
@@ -159,16 +184,24 @@ export default function App() {
   const [shared] = useState(sharedFromHash);
   const [from] = useState(() => new URLSearchParams(location.search).get("from"));
   const [config, setConfig] = useState<Config>(() => {
-    if (shared) return migrate(shared, lang, shared.mode ?? "profile");
-    const mode = read<Mode>("ep:mode", "profile");
-    return migrate(read<Config | null>(CONFIG_KEY[mode], null), lang, mode);
+    if (!shared) return lastSetup(read<View>("ep:mode", "profile"), lang);
+    const next = migrate(shared, lang, shared.mode ?? "profile");
+    if (!isDemoOf(next)) setAside(keyOf(next), next);
+    return next;
   });
   const mode: Mode = config.mode === "repo" ? "repo" : "profile";
-  const stash = useRef<Partial<Record<Mode, Snapshot>>>({});
+  // Private repositories are repositories that are read with the token.
+  const [secret, setSecret] = useState(() => isPrivate(keyOf(config)));
+  const view: View = mode === "repo" && secret ? "private" : mode;
+  // Counts openings, so an answer for a setup that was left meanwhile is dropped.
+  const run = useRef(0);
   const [theme, setTheme] = useState<Theme>(() => read<Theme>("ep:theme", "system"));
   const dark = useDark(theme);
   const wide = useWide();
-  const [data, setData] = useState<Data>(() => (config.mode === "repo" && config.login === DEMO_LOGIN ? DEMO_REPO : DEMO));
+  const [base, setData] = useState<Data>(() => (config.mode === "repo" && config.login === DEMO_LOGIN ? DEMO_REPO : DEMO));
+  // GitHub projects added by address, with what GitHub says about them.
+  const [linked, setLinked] = useState<Record<string, Repo>>({});
+  const data = useMemo(() => (Object.keys(linked).length ? { ...base, linked } : base), [base, linked]);
   const [exact, setExact] = useState(false);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [avatarSeed, setAvatarSeed] = useState<string | null>(null);
@@ -176,19 +209,57 @@ export default function App() {
   const [input, setInput] = useState(config.login === DEMO_LOGIN ? "" : mode === "repo" ? `${config.login}/${config.repoName}` : config.login);
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [tab, setTab] = useState<SideTab>("cards");
+  const [drawer, setDrawer] = useState(false);
+  // The card new ones go after: the last one picked.
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
   const [dialog, setDialog] = useState(false);
   const [iconsTick, setIconsTick] = useState(0);
-  const isDemo = config.login === DEMO_LOGIN && (mode === "profile" || config.repoName === DEMO_REPO_NAME);
+  const isDemo = isDemoOf(config);
+  const key = keyOf(config);
   const demoData = mode === "repo" ? DEMO_REPO : DEMO;
   const [landing, setLanding] = useState(Boolean(from));
   const field = useRef<HTMLInputElement>(null);
+  // A token for private repositories. Kept in the browser only when the user asks for it, and never
+  // written into the setup, the share link or the generated files.
+  const [readToken, setToken] = useState(() => { try { return localStorage.getItem("ep:readToken") ?? ""; } catch { return ""; } });
+  const [remember, setRemember] = useState(() => { try { return localStorage.getItem("ep:readTokenRemember") === "1"; } catch { return false; } });
+  const [tokenOpen, setTokenOpen] = useState(false);
+  const token = secret ? readToken : "";
+  const [previewing, setPreviewing] = useState(false);
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [steps, setSteps] = useState<Steps>({});
+  const [shotImages, setShotImages] = useState<Record<string, string>>({});
+  const [treeBusy, setTreeBusy] = useState(false);
+  const [todos, setTodos] = useState<{ key: string; files: Todos }>(NO_TODOS);
+  const [todoBusy, setTodoBusy] = useState(false);
+  const [todoTick, setTodoTick] = useState(0);
+  const factsRef = useRef<{ owner: string; name: string; branch: string } | null>(null);
+  // The latest config, for callbacks that need to build on it without waiting for a render.
+  const configRef = useRef(config);
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
 
   const set = useCallback((fn: (c: Config) => Config) => setConfig(fn), []);
 
+  const saveToken = (value: string, keep: boolean) => {
+    setToken(value);
+    setRemember(keep);
+    try {
+      if (value && keep) localStorage.setItem("ep:readToken", value);
+      else localStorage.removeItem("ep:readToken");
+      localStorage.setItem("ep:readTokenRemember", keep ? "1" : "0");
+    } catch {}
+  };
+
   useEffect(() => {
-    write(CONFIG_KEY[mode], config);
-    write("ep:mode", mode);
-  }, [config, mode]);
+    save(config);
+    setLast(view, keyOf(config));
+    write("ep:mode", view);
+  }, [config, view]);
   useEffect(() => write("ep:theme", theme), [theme]);
   useEffect(() => {
     write("ep:lang", lang);
@@ -197,9 +268,12 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => setToast(null), 4200);
+    const id = setTimeout(() => {
+      setToast(null);
+      setOffer(null);
+    }, offer ? 8000 : 4200);
     return () => clearTimeout(id);
-  }, [toast]);
+  }, [toast, offer]);
 
   useEffect(() => {
     if (usedIcons(config, data).some((n) => !hasIcon(n))) loadAllIcons().then(() => setIconsTick((x) => x + 1)).catch(() => {});
@@ -213,104 +287,231 @@ export default function App() {
     root.dataset.theme = dark ? "dark" : "light";
   }, [p, dark]);
 
-  const load = useCallback(
-    async (login: string, fill = false) => {
-      const name = login.trim().replace(/^@/, "").replace(/^https?:\/\/github\.com\//, "").split("/")[0];
-      if (!name) return;
-      setLoading(true);
-      try {
-        const r = await loadProfile(name);
-        if (r.stale) setToast(t.stale);
-        setData(r.data);
-        setExact(!!r.exact);
-        setAvatar(r.avatar);
-        setInput(name);
-        setConfig((c) => ({ ...c, login: name, kind: r.kind }));
-        // A typed address also opens the README that is already there.
-        if (fill) {
-          const found = await existingProfile(name, r.kind === "org");
-          if (found.saved) {
-            setConfig(migrate({ ...found.saved, login: name, kind: r.kind, mode: "profile" }, lang));
-            setToast(t.openedExisting);
-          } else if (found.readme) {
-            const parts = readProfileReadme(found.readme);
-            if (Object.keys(parts).length) {
-              setConfig((c) => applyProfileParts(c, parts));
-              setToast(t.filledExisting);
-            }
-          }
-        }
-      } catch (e) {
-        if (e instanceof LoadError && e.message === "limit" && e.reset) {
-          setToast(t.limitAt.replace("{time}", e.reset.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })));
-        } else setToast(e instanceof LoadError ? t[e.message as "limit" | "notFound" | "failed"] : t.failed);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [t, lang],
-  );
-
-  // Repository mode. Typing owner/name fills the cards from the repository; a page reload only refreshes figures.
-  const loadRepository = useCallback(
-    async (address: string, fill: boolean) => {
-      if (!address.trim()) return;
-      setLoading(true);
-      try {
-        const r = await loadRepo(address);
-        if (r.stale) setToast(t.stale);
-        setData(r.data);
-        setExact(false);
-        setAvatar(r.avatar);
-        setInput(`${r.facts.owner}/${r.facts.name}`);
-        if (fill) {
-          setConfig((c) => applyRepo(c, r.facts, lang));
-          setToast(r.facts.saved ? t.openedExisting : t.repoFilled);
-        } else setConfig((c) => ({ ...c, login: r.facts.owner, repoName: r.facts.name }));
-      } catch (e) {
-        if (e instanceof LoadError && e.message === "limit" && e.reset) {
-          setToast(t.limitAt.replace("{time}", e.reset.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })));
-        } else setToast(e instanceof LoadError ? (t as unknown as Record<string, string>)[e.message] ?? t.failed : t.failed);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [t, lang],
-  );
-
-  const switchMode = (next: Mode) => {
-    if (next === mode) return;
-    stash.current[mode] = { config, data, avatar, exact, input };
-    const kept = stash.current[next];
-    const snap: Snapshot = kept ?? {
-      config: migrate(read<Config | null>(CONFIG_KEY[next], null), lang, next),
-      data: next === "repo" ? DEMO_REPO : DEMO,
-      avatar: null,
-      exact: false,
-      input: "",
-    };
+  // Everything that belongs to the setup on screen and not to the one that comes next.
+  const clearView = () => {
     setSheet(null);
-    setConfig(snap.config);
-    setData(snap.data);
-    setAvatar(snap.avatar);
-    setExact(snap.exact);
-    setInput(snap.input);
-    // A saved real project is brought up to date the first time its mode is opened.
-    if (!kept && !(snap.config.login === DEMO_LOGIN)) {
-      if (next === "repo") loadRepository(`${snap.config.login}/${snap.config.repoName}`, false);
-      else load(snap.config.login);
+    setAnchor(null);
+    setTab("cards");
+    setOffer(null);
+    setShotImages({});
+    setTodos(NO_TODOS);
+    setAvatarSeed(null);
+    setSteps({});
+    setListing(null);
+  };
+  const say = (text: string, action: Offer | null = null) => {
+    setToast(text);
+    setOffer(action);
+  };
+  const failed = (e: unknown) => {
+    if (e instanceof LoadError && e.message === "limit" && e.reset) say(t.limitAt.replace("{time}", e.reset.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })));
+    else say(e instanceof LoadError ? (t as unknown as Record<string, string>)[e.message] ?? t.failed : t.failed);
+  };
+
+  // refresh: only the figures. open: a typed address, which brings back the edits made to it before, or
+  // else what GitHub has. refill: what GitHub has, over the edits.
+  const load = async (login: string, how: Opening) => {
+    const name = login.trim().replace(/^@/, "").replace(/^https?:\/\/github\.com\//, "").split("/")[0];
+    if (!name) return;
+    const id = ++run.current;
+    setLoading(true);
+    try {
+      const r = await loadProfile(name);
+      if (id !== run.current) return;
+      if (r.stale) say(t.stale);
+      const now = configRef.current;
+      const to = saveKey("profile", name);
+      const same = to === keyOf(now);
+      if (!same) clearView();
+      setData(r.data);
+      setExact(!!r.exact);
+      setAvatar(r.avatar);
+      setInput(name);
+      const kept = how === "open" ? getSave(to) : null;
+      if (how === "refresh") return setConfig((c) => ({ ...c, login: name, kind: r.kind }));
+      if (kept) {
+        if (!same) setConfig(migrate({ ...kept.config, login: name, kind: r.kind }, lang));
+        return say(t.savesBack.replace("{name}", name), { label: t.refill, run: () => load(name, "refill") });
+      }
+      const back: Offer | null = how === "refill" ? { label: t.undo, run: () => setConfig(now) } : null;
+      const base: Config = { ...(same || isDemoOf(now) ? now : defaults(name, lang)), login: name, kind: r.kind, mode: "profile" };
+      setConfig(base);
+      const found = await existingProfile(name, r.kind === "org");
+      if (id !== run.current) return;
+      const parts = found.readme ? readProfileReadme(found.readme) : {};
+      if (found.saved) {
+        setConfig(migrate({ ...found.saved, login: name, kind: r.kind, mode: "profile" }, lang));
+        say(t.openedExisting, back);
+      } else if (Object.keys(parts).length) {
+        setConfig((c) => applyProfileParts(c, parts));
+        say(t.filledExisting, back);
+      }
+    } catch (e) {
+      if (id === run.current) failed(e);
+    } finally {
+      if (id === run.current) setLoading(false);
     }
   };
 
-  const submit = () => (mode === "repo" ? loadRepository(input, true) : load(input, true));
+  const loadRepository = async (address: string, how: Opening, hidden = secret) => {
+    if (!address.trim()) return;
+    const id = ++run.current;
+    setLoading(true);
+    try {
+      const pass = hidden ? readToken : "";
+      const r = await loadRepo(address, how === "refill", pass);
+      if (id !== run.current) return;
+      if (r.stale) say(t.stale);
+      const now = configRef.current;
+      const name = `${r.facts.owner}/${r.facts.name}`;
+      const to = saveKey("repo", name);
+      const same = to === keyOf(now);
+      if (!same && how !== "refresh") clearView();
+      setPrivate(to, hidden);
+      setListing({ dirs: r.facts.dirs, files: r.facts.files });
+      setData(r.data);
+      setExact(false);
+      setAvatar(r.avatar);
+      factsRef.current = { owner: r.facts.owner, name: r.facts.name, branch: r.facts.branch };
+      setInput(name);
+      if (how === "refresh") return setConfig((c) => ({ ...c, login: r.facts.owner, repoName: r.facts.name }));
+      const kept = how === "open" ? getSave(to) : null;
+      if (kept) {
+        if (!same) setConfig(migrate({ ...kept.config, login: r.facts.owner, repoName: r.facts.name }, lang, "repo"));
+        return say(t.savesBack.replace("{name}", name), { label: t.refill, run: () => loadRepository(name, "refill", hidden) });
+      }
+      const next = applyRepo(same || isDemoOf(now) ? now : repoDefaults(r.facts.owner, r.facts.name, lang), r.facts, lang);
+      setConfig(next);
+      say(r.facts.saved ? t.openedExisting : t.repoFilled, how === "refill" ? { label: t.undo, run: () => setConfig(now) } : null);
+      // Path shots and an empty automatic tree are resolved after the cards exist; the setup keeps the paths.
+      if (shotPaths(next).length) fetchShotImages(next, r.facts, pass).then((images) => id === run.current && setShotImages((m) => ({ ...m, ...images }))).catch(() => {});
+      if (followsTree(next)) {
+        fetchTree(r.facts.owner, r.facts.name, r.facts.branch, pass || undefined)
+          .then((text) => text && setConfig((c) => (keyOf(c) === to ? withTree(c, text) : c)))
+          .catch(() => {});
+      }
+    } catch (e) {
+      if (id !== run.current) return;
+      // GitHub answers the same for a repository that is private and one that is not there.
+      if (!hidden && e instanceof LoadError && e.message === "notFoundRepo") say(t.maybePrivate, { label: t.modePrivate, run: () => { setSecret(true); setTokenOpen(true); } });
+      else failed(e);
+    } finally {
+      if (id === run.current) setLoading(false);
+    }
+  };
+
+  const openSetup = (next: Config, hidden = isPrivate(keyOf(next))) => {
+    run.current++;
+    setSecret(hidden);
+    setTokenOpen(hidden && !readToken);
+    setLoading(false);
+    clearView();
+    setToast(null);
+    factsRef.current = null;
+    setConfig(next);
+    setData(next.mode === "repo" ? DEMO_REPO : DEMO);
+    setAvatar(null);
+    setExact(false);
+    setInput(isDemoOf(next) ? "" : addressOf(next));
+    if (!isDemoOf(next)) next.mode === "repo" ? loadRepository(addressOf(next), "refresh", hidden) : load(next.login, "refresh");
+  };
+  const openSave = (s: Save) => {
+    // A setup that was set aside goes back to its place; the one there now takes its own.
+    if (s.copy) {
+      const own = s.key.slice(0, -1);
+      if (getSave(own)) setAside(own);
+      else dropSave(s.key);
+    }
+    openSetup(migrate(s.config, lang, s.config.mode === "repo" ? "repo" : "profile"));
+  };
+  const forget = (s: Save) => {
+    if (!confirm(t.savesForgetConfirm.replace("{name}", addressOf(s.config)))) return false;
+    dropSave(s.key);
+    return true;
+  };
+  const refill = () => (mode === "repo" ? loadRepository(`${config.login}/${config.repoName}`, "refill") : load(config.login, "refill"));
+
+  // Roadmap cards: the files are read when a card asks for them, and again when their names change.
+  const todoWants = useMemo(() => JSON.stringify(allSections(config, "list").map((x) => x.data as ListData).filter((x) => x.source === "todo").map((x) => x.files ?? "")), [config.cards]);
+  useEffect(() => {
+    if (mode !== "repo" || todoWants === "[]") return;
+    let live = true;
+    setTodoBusy(true);
+    const id = setTimeout(async () => {
+      const c = configRef.current;
+      // HEAD is the default branch, whatever its name.
+      const from = { owner: c.login, name: c.repoName ?? "", branch: factsRef.current?.branch ?? "HEAD" };
+      const files = await readTodos(c, (path) => (isDemoOf(c) ? (path === "TODO.md" ? DEMO_TODO : null) : fetchText(from, path, token).catch(() => null)));
+      if (!live) return;
+      setTodos({ key, files });
+      setTodoBusy(false);
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(id);
+      setTodoBusy(false);
+    };
+  }, [mode, key, todoWants, todoTick, token]);
+  useEffect(() => {
+    if (todos.files.size) setConfig((c) => (keyOf(c) === todos.key ? putTodos(c, todos.files) : c));
+  }, [todos, config.cards]);
+
+  const linkWants = useMemo(() => linkedKeys(config).join("\n"), [config.cards]);
+  useEffect(() => {
+    if (!linkWants) return;
+    let live = true;
+    fetchLinked(linkWants.split("\n")).then((found) => live && setLinked((x) => ({ ...x, ...found }))).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [linkWants]);
+
+  const shotWants = useMemo(() => shotPaths(config).join("\n"), [config.cards]);
+  // A saved setup with path shots gets its pictures fetched once the config is there. The paths of a
+  // profile are those of the repository its README is in.
+  useEffect(() => {
+    if (isDemo) return;
+    const c = configRef.current;
+    if (!shotPaths(c).length) return;
+    let live = true;
+    const f = mode === "repo" ? (factsRef.current ?? { owner: c.login, name: c.repoName ?? "", branch: "HEAD" }) : { owner: c.login, name: PROFILE_REPO(c.login, c.kind === "org"), branch: "HEAD" };
+    fetchShotImages(c, f, token)
+      .then((images) => {
+        if (live && Object.keys(images).length) setShotImages((m) => ({ ...m, ...images }));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, isDemo, config.login, config.repoName, token, shotWants]);
+
+  const switchMode = (next: View) => {
+    if (next !== view) openSetup(lastSetup(next, lang), next === "private");
+    else if (next === "private") setTokenOpen((v) => !v);
+  };
+
+  const submit = () => (mode === "repo" ? loadRepository(input, "open") : load(input, "open"));
 
   useEffect(() => {
-    if (!isDemo && !from) mode === "repo" ? loadRepository(`${config.login}/${config.repoName}`, false) : load(config.login);
+    if (!isDemo && !from) mode === "repo" ? loadRepository(`${config.login}/${config.repoName}`, "refresh") : load(config.login, "refresh");
     if (shared) {
       setToast(t.shared);
       history.replaceState(null, "", location.pathname + location.search);
     }
   }, []);
+
+  const previewRef = useRef(previewing);
+  previewRef.current = previewing;
+  const modeBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!tokenOpen) return;
+    const away = (e: PointerEvent) => {
+      if (!modeBox.current?.contains(e.target as Node)) setTokenOpen(false);
+    };
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, [tokenOpen]);
 
   const share = async () => {
     const url = `${location.origin}${location.pathname}#c=${encode(config)}`;
@@ -349,9 +550,13 @@ export default function App() {
 
   useEffect(() => {
     if (!avatar) return setAvatarSeed(null);
+    let live = true;
     const img = new Image();
     img.src = avatar;
-    img.decode().then(() => sourceColorFromImage(img)).then((argb) => setAvatarSeed(hexFromArgb(argb).toUpperCase())).catch(() => setAvatarSeed(null));
+    img.decode().then(() => sourceColorFromImage(img)).then((argb) => live && setAvatarSeed(hexFromArgb(argb).toUpperCase())).catch(() => live && setAvatarSeed(null));
+    return () => {
+      live = false;
+    };
   }, [avatar]);
 
   useEffect(() => {
@@ -361,7 +566,11 @@ export default function App() {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // One at a time, from the top.
+        if (previewRef.current) return setPreviewing(false);
+        setTokenOpen(false);
         setDialog(false);
+        setDrawer(false);
         setSheet(null);
       }
     };
@@ -373,14 +582,38 @@ export default function App() {
     const next: Lang = lang === "en" ? "ru" : "en";
     setConfig((c) => {
       const mk = (l: Lang) => (c.mode === "repo" ? repoDefaults(c.login, c.repoName ?? "", l) : defaults(c.login, l));
-      return retranslate(c, mk(lang), mk(next));
+      const [from, to] = [mk(lang), mk(next)];
+      // Profiles made before there were cards came with words of their own.
+      if (c.mode !== "repo") for (const [list, l] of [[from, lang], [to, next]] as const) list.cards = [...(list.cards ?? []), ...(withDefaults({ version: 1, login: c.login, order: OLD_BLOCKS, hidden: [] } as unknown as Config, l).cards ?? [])];
+      const words = retranslate(c, from, to);
+      // Cards are matched by what they are, so the defaults still translate once cards were added or moved.
+      const like = (n: number) => (list: Config, card: RepoCard) => {
+        const same = (list.cards ?? []).filter((k) => k.type === card.type);
+        const own = same.filter((k) => k.id === card.id);
+        return own[n] ?? own[0] ?? same[0];
+      };
+      const swap = (card: RepoCard, n: number) => retranslate(card, like(n)(from, card), like(n)(to, card));
+      return { ...words, cards: (c.cards ?? []).map((card) => swap(swap(card, 0), 1)) };
     });
     setLang(next);
   };
 
   const deferred = useDeferredValue(config);
-  const files = useMemo(() => render(deferred, data, store, avatar, [dark ? "dark" : "light"]), [deferred, data, avatar, dark, iconsTick]);
+  // Repository-path shots are fetched into preview pictures; the render uses the copy with them placed.
+  const placed = useMemo(() => withShotImages(deferred, shotImages), [deferred, shotImages]);
+  const renderConfig = useMemo(() => withSteps(placed, steps), [placed, steps]);
+  // A picture of a moving gallery was pressed, so many seconds after it was drawn.
+  const stepGallery = (uid: string, seconds: number) => {
+    const cutAt = uid.lastIndexOf("-");
+    const id = [...cardNames(renderConfig)].find(([, name]) => name === uid.slice(0, cutAt))?.[0];
+    const card = renderConfig.cards?.find((k) => k.id === id);
+    const n = Number(uid.slice(cutAt + 1));
+    const part = n ? card?.parts?.[n - 1] : card;
+    if (card && part) setSteps((x) => ({ ...x, [uid]: galleryStep(part.data as GalleryData, seconds, isHalf(card), renderConfig.motion) }));
+  };
+  const files = useMemo(() => render(renderConfig, data, store, avatar, [dark ? "dark" : "light"]), [renderConfig, data, avatar, dark, iconsTick]);
   const urls = useBlobUrls(files);
+  const hots = useMemo(() => hotsOf(renderConfig, data), [renderConfig, data]);
   const src = (name: string) => urls[`assets/${name}-${dark ? "dark" : "light"}.svg`];
   const attr = (name: string, key: string) => Number(new RegExp(`${key}="([0-9.]+)"`).exec(files[`assets/${name}-${dark ? "dark" : "light"}.svg`] ?? "")?.[1] ?? 0);
   const width = (name: string) => attr(name, "width");
@@ -393,34 +626,94 @@ export default function App() {
     const ro = new ResizeObserver(([e]) => setK(e.contentRect.width / 840));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [landing]);
+  }, [landing, mode]);
 
-  const visible = config.order.filter((b) => !config.hidden.includes(b));
-  const hidden = config.order.filter((b) => config.hidden.includes(b));
-  const hide = (id: BlockId) => {
-    setConfig((c) => ({ ...c, hidden: [...c.hidden, id] }));
-    if (sheet === id) setSheet(null);
+  const repoCards = config.cards ?? [];
+  const vars = useMemo(() => varsOf(deferred, data), [deferred, data]);
+  const tags = useMemo(() => ({ vars, groups: tokenGroups(mode), lang, t }), [vars, mode, lang, t]);
+  // The preview carries the finished words, like the README does.
+  const shownConfig = useMemo(() => resolveConfig(deferred, vars), [deferred, vars]);
+  const shownCards = (shownConfig.cards ?? []).filter((card) => !card.hidden);
+  const activeCard = sheet?.startsWith("card:") ? sheet.slice(5) : null;
+
+  const pick = (id: string) => {
+    setAnchor(id);
+    setSheet(`card:${id}`);
+    setDrawer(false);
   };
-  const show = (id: BlockId) => setConfig((c) => ({ ...c, hidden: c.hidden.filter((x) => x !== id) }));
-  const addDivider = () => {
-    const id = Math.random().toString(36).slice(2, 8);
-    setConfig((c) => ({
-      ...c,
-      dividers: [...c.dividers, { id, shape: "wave", align: "center", text: "", icon: "" }],
-      order: [...c.order, `divider-${id}`],
-    }));
-    setSheet(`divider-${id}`);
+  // A card that was just added is drawn a moment after it is picked, so this also waits for that.
+  const drawn = shownCards.some((card) => card.id === activeCard);
+  useEffect(() => {
+    if (!drawn) return;
+    const id = setTimeout(() => document.querySelector(`[data-card="${activeCard}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 80);
+    return () => clearTimeout(id);
+  }, [activeCard, drawn]);
+
+  const toggleCard = (id: string) => setConfig((c) => ({ ...c, cards: (c.cards ?? []).map((k) => (k.id === id ? { ...k, hidden: !k.hidden } : k)) }));
+  const orderCards = (ids: string[]) =>
+    setConfig((c) => {
+      const byId = new Map((c.cards ?? []).map((k) => [k.id, k]));
+      return { ...c, cards: ids.map((id) => byId.get(id)).filter((k): k is RepoCard => !!k) };
+    });
+  // Puts a card, new or already there, next to another one. Without a target it goes to the end.
+  const placeCard = (card: RepoCard, at: { id: string; after: boolean } | null) =>
+    setConfig((c) => {
+      const rest = (c.cards ?? []).filter((k) => k.id !== card.id);
+      const own = (c.cards ?? []).find((k) => k.id === card.id) ?? card;
+      const n = at ? rest.findIndex((k) => k.id === at.id) : -1;
+      const to = n < 0 ? rest.length : n + (at!.after ? 1 : 0);
+      return { ...c, cards: [...rest.slice(0, to), own, ...rest.slice(to)] };
+    });
+  const moveCard = (id: string, by: -1 | 1) => {
+    const list = repoCards.filter((k) => !k.hidden);
+    const next = list[list.findIndex((k) => k.id === id) + by];
+    const card = list.find((k) => k.id === id);
+    if (card && next) placeCard(card, { id: next.id, after: by > 0 });
   };
-  const removeDivider = (id: string) => {
-    const block = `divider-${id}`;
-    setConfig((c) => ({
-      ...c,
-      dividers: c.dividers.filter((d) => d.id !== id),
-      order: c.order.filter((b) => b !== block),
-      hidden: c.hidden.filter((b) => b !== block),
-    }));
-    setSheet(null);
+  const addCard = (card: RepoCard, at?: { id: string; after: boolean }) => {
+    placeCard(card, at ?? (anchor ? { id: anchor, after: true } : null));
+    pick(card.id);
+    if (card.type === "tree") void fetchTreeForSheet(card.id);
   };
+  const duplicateCard = (id: string) => {
+    const card = repoCards.find((k) => k.id === id);
+    if (card) addCard(duplicate(card), { id, after: true });
+  };
+  const removeCard = (id: string) => {
+    say(t.removed, { label: t.undo, run: () => setConfig(config) });
+    setConfig((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => k.id !== id) }));
+    if (anchor === id) setAnchor(null);
+    if (activeCard === id) setSheet(null);
+  };
+  const addAfter = (id: string) => {
+    setAnchor(id);
+    setTab("add");
+    setDrawer(true);
+  };
+  const startDrag = (e: Press, card: RepoCard) =>
+    dragCard(e, card, setDrag, (at) => {
+      if (repoCards.some((k) => k.id === card.id)) placeCard(card, at);
+      else addCard(card, at);
+    });
+
+  // The architecture card's "fetch from repository": read the current tree and put it in the card.
+  const fetchTreeForSheet = useCallback(
+    async (sectionId: string) => {
+      const f = factsRef.current;
+      if (!f) return;
+      setTreeBusy(true);
+      try {
+        const tree = await fetchTree(f.owner, f.name, f.branch, token || undefined);
+        const put = <T extends { id: string; data: RepoCard["data"] }>(x: T): T => (x.id === sectionId ? { ...x, data: { ...(x.data as TreeData), tree } } : x);
+        if (tree) setConfig((c) => keyOf(c) !== key ? c : ({ ...c, cards: (c.cards ?? []).map((k) => ({ ...put(k), ...(k.parts ? { parts: k.parts.map(put) } : {}) })) }));
+      } catch {
+        setToast(t.failed);
+      } finally {
+        setTreeBusy(false);
+      }
+    },
+    [token, t, key],
+  );
 
   const download = async () => {
     if (isDemo) {
@@ -436,7 +729,8 @@ export default function App() {
     setConfig(mode === "repo" ? repoDefaults(config.login, config.repoName ?? "", lang) : defaults(config.login, lang));
   };
 
-  const shiftForSheet = wide && sheet ? 440 : 0;
+  const sheetCard = sheet?.startsWith("card:") ? repoCards.find((k) => `card:${k.id}` === sheet) : undefined;
+  const sheetTitle = sheetCard ? t.cardTypes[sheetCard.type] : t.style;
 
   if (landing && from) {
     return (
@@ -458,10 +752,12 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <TagContext.Provider value={tags}>
+    <div className={`app${wide && sheet ? " editing" : ""}`}>
       <Backdrop />
       <header className="topbar">
         <Logo />
+        <div className="topbar-mid">
         <form
           className="login"
           onSubmit={(e) => {
@@ -471,6 +767,7 @@ export default function App() {
         >
           <Glyph name="brand:github" size={22} />
           <input ref={field} value={input} onChange={(e) => setInput(e.target.value)} placeholder={mode === "repo" ? t.loginRepo : t.login} spellCheck={false} autoCapitalize="off" aria-label={mode === "repo" ? t.loginRepo : t.login} />
+          <SavedMenu read={() => listSaves().filter((x) => !isDemoOf(x.config))} current={key} onOpen={openSave} onForget={forget} onRefill={isDemo ? undefined : refill} t={t} lang={lang} />
           <AnimatePresence mode="wait" initial={false}>
             {loading ? (
               <motion.span key="l" className="login-state" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={bouncy}>
@@ -483,7 +780,44 @@ export default function App() {
             )}
           </AnimatePresence>
         </form>
-        <Segmented className="mode-switch" value={mode} onChange={switchMode} options={[["profile", t.modeProfile], ["repo", t.modeRepo]]} />
+        <div className="mode-wrap" ref={modeBox}>
+          <Segmented className="mode-switch" value={view as string} onChange={(v) => switchMode(v as View)} options={[["profile", t.modeProfile], ["repo", t.modeRepo], ["private", t.modePrivate], ["bio", t.modeBio, t.soon]]} />
+          <AnimatePresence>
+            {tokenOpen && view === "private" && (
+              <motion.form
+                className="token-pop"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={spring}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setTokenOpen(false);
+                  if (input.trim()) loadRepository(input, "open");
+                  else field.current?.focus();
+                }}
+              >
+                <span className="field-label">{t.privateRepo}</span>
+                <input
+                  type="password"
+                  value={readToken}
+                  placeholder="github_pat_..."
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-label={t.privateRepo}
+                  onChange={(e) => saveToken(e.target.value.trim(), remember)}
+                />
+                <p className="note">{t.tokenHint}</p>
+                <Switch label={t.rememberToken} value={remember} onChange={(keep) => saveToken(readToken, keep)} />
+                <div className="inline">
+                  <Button onClick={() => { setTokenOpen(false); input.trim() ? loadRepository(input, "open") : field.current?.focus(); }} disabled={!readToken}>{input.trim() ? t.load : t.tokenDone}</Button>
+                  {readToken && <Button kind="text" icon="delete" onClick={() => saveToken("", remember)}>{t.forgetToken}</Button>}
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
+        </div>
+        </div>
         <div className="actions">
           <IconButton icon="share" title={t.share} onClick={share} />
           <IconButton icon="palette" title={t.style} onClick={() => setSheet(sheet === "style" ? null : "style")} active={sheet === "style"} />
@@ -499,17 +833,29 @@ export default function App() {
             title={`${t.theme}: ${t[theme]}`}
             onClick={() => setTheme(theme === "system" ? (dark ? "light" : "dark") : theme === "dark" ? "light" : "system")}
           />
+          <Button kind="tonal" icon="visibility" title={t.previewTitle} onClick={() => setPreviewing(true)}>{t.preview}</Button>
           <Button icon="download" onClick={download}>{t.download}</Button>
         </div>
       </header>
 
       <main className="stage">
-        <motion.div className="stage-inner" animate={{ paddingRight: shiftForSheet }} transition={spring}>
+        <div className="workspace">
+          {!wide && drawer && <div className="scrim side-scrim" onClick={() => setDrawer(false)} />}
+          <nav className={`side-wrap${drawer ? " open" : ""}`} aria-label={t.sideCards}>
+            <Sidebar
+              t={t}
+              tab={tab}
+              onTab={setTab}
+              outline={<Outline items={cardItems(repoCards, t, vars)} active={activeCard} t={t} onPick={pick} onOrder={orderCards} onToggle={toggleCard} onDuplicate={duplicateCard} onRemove={removeCard} />}
+              library={<Library config={deferred} data={data} dark={dark} lang={lang} t={t} onAdd={(card) => addCard(card)} onDrag={(e, preset) => e.pointerType === "mouse" && startDrag(e, fromPreset(preset, lang, mode))} />}
+            />
+          </nav>
+        <div className="stage-inner">
           <AnimatePresence initial={false}>
             {(isDemo || data !== demoData) && (
               <motion.div key={isDemo ? "demo" : "live"} className="banner" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring}>
                 <Glyph name="info" size={20} />
-                <span>{isDemo ? (mode === "repo" ? t.demoRepo : t.demo) : mode === "repo" ? t.previewRepo : exact ? t.previewExact : t.preview}</span>
+                <span>{isDemo ? (mode === "repo" ? t.demoRepo : t.demo) : mode === "repo" ? t.previewRepo : exact ? t.previewExact : t.previewNote}</span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -519,55 +865,64 @@ export default function App() {
               <Glyph name="book_2" size={16} />
               <span>{mode === "repo" ? `${config.login}/${config.repoName} / README.md` : `${config.login} / ${config.kind === "org" ? "profile/README.md" : "README.md"}`}</span>
             </div>
-            <Reorder.Group
-              ref={body}
-              axis="y"
-              as="div"
-              className="paper-body"
-              values={visible}
-              onReorder={(next: BlockId[]) => setConfig((c) => ({ ...c, order: [...next, ...c.order.filter((b) => c.hidden.includes(b))] }))}
-            >
-              {visible.map((id) => (
-                <Block key={id} id={id} t={t} active={sheet === id} onEdit={() => setSheet(id as SheetId)} onHide={() => hide(id)}>
-                  <BlockView t={t} id={id} config={deferred} data={data} src={src} size={(n) => width(n) * Math.min(1, k)} fill={(n) => width(n) * k} ratio={ratio} />
-                </Block>
-              ))}
-            </Reorder.Group>
+              <div ref={body} className="paper-body repo-body-grid" data-canvas>
+                {shownCards.map((card, n) => (
+                  <CardBlock
+                    key={card.id}
+                    card={card}
+                    t={t}
+                    active={activeCard === card.id}
+                    empty={!cardFilled(card, data)}
+                    drag={drag}
+                    first={n === 0}
+                    last={n === shownCards.length - 1}
+                    onEdit={() => pick(card.id)}
+                    onHide={() => toggleCard(card.id)}
+                    onMove={(by) => moveCard(card.id, by)}
+                    onAdd={() => addAfter(card.id)}
+                    onGrip={(e) => startDrag(e, card)}
+                  >
+                    <CardView t={t} onStep={stepGallery} hot={hots.get(card.id)} card={card} config={shownConfig} src={src} size={(n) => width(n) * Math.min(1, k)} fill={(n) => width(n) * k} ratio={ratio} />
+                  </CardBlock>
+                ))}
+                {!shownCards.length && <p className="note">{t.libraryNone}</p>}
+              </div>
             <div className="credit">
               <img draggable={false} src={src("credit")} alt="Made with Expressive Readme" style={{ width: width("credit") * Math.min(1, k), height: width("credit") * Math.min(1, k) * ratio("credit") }} />
             </div>
           </div>
 
-          <div className="add-divider">
-            <Button kind="tonal" icon="add" onClick={addDivider}>{t.addDivider}</Button>
-          </div>
-
-          <AnimatePresence>
-            {hidden.length > 0 && (
-              <motion.div className="tray" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={spring}>
-                <span className="tray-title">{t.hidden}</span>
-                <div className="chips-wrap">
-                  <AnimatePresence>
-                    {hidden.map((id) => (
-                      <motion.button key={id} type="button" layout className="filter-chip" onClick={() => show(id)} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} whileTap={{ scale: 0.9 }} transition={bouncy}>
-                        <Glyph name="add" size={18} />
-                        {t.blocks[id] ?? t.divider}
-                      </motion.button>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+          <button type="button" className="add-last" onClick={() => { setAnchor(shownCards[shownCards.length - 1]?.id ?? null); setTab("add"); setDrawer(true); }}>
+            <Glyph name="add" size={20} />
+            {t.addCard}
+          </button>
+        </div>
+        </div>
       </main>
+
+      {!wide && !sheet && !drawer && (
+        <div className="side-fab">
+          <Button icon="view_agenda" onClick={() => setDrawer(!drawer)}>{t.sideCards}</Button>
+        </div>
+      )}
+
+      {drag && (
+        <div className="drag-ghost" style={{ left: drag.x, top: drag.y }}>
+          <Glyph name={CARDS[drag.card.type].icon} size={20} />
+          {t.cardTypes[drag.card.type]}
+        </div>
+      )}
 
       <AnimatePresence>
         {sheet && (
-          <Sheet key="sheet" wide={wide} title={sheet === "style" ? t.style : (t.blocks[sheet] ?? t.divider)} onClose={() => setSheet(null)} t={t}>
-            <SheetBody key={sheet} id={sheet} c={config} set={set} t={t} d={data} avatarSeed={avatarSeed} onReset={reset} onImage={fromImage} onRemoveDivider={() => removeDivider(sheet.slice(8))} />
+          <Sheet key="sheet" wide={wide} title={sheetTitle} onClose={() => setSheet(null)} t={t}>
+            <SheetBody key={sheet} id={sheet} c={config} set={set} t={t} d={data} avatarSeed={avatarSeed} onReset={reset} onImage={fromImage} shots={shotImages} treeBusy={treeBusy} todos={todos.files} todoBusy={todoBusy} onReadTodos={() => setTodoTick((n) => n + 1)} onFetchTree={fetchTreeForSheet} onRemove={() => activeCard && removeCard(activeCard)} />
           </Sheet>
         )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {previewing && <RepoPreview config={placed} data={data} avatar={avatar} listing={isDemo ? DEMO_LISTING : listing} secret={secret} dark={dark} onClose={() => setPreviewing(false)} t={t} />}
       </AnimatePresence>
 
       <AnimatePresence>
@@ -577,7 +932,10 @@ export default function App() {
             config={config}
             data={data}
             avatar={avatar}
-            onLogin={(login) => setConfig((c) => ({ ...c, login, kind: "user" }))}
+            onLogin={(login) => {
+              setAside(saveKey("profile", login));
+              setConfig((c) => ({ ...c, login, kind: "user" }));
+            }}
             mode={mode}
             onClose={() => setDialog(false)}
           />
@@ -588,10 +946,14 @@ export default function App() {
         {toast && (
           <motion.div className="toast" role="status" initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }} transition={bouncy}>
             {toast}
+            {offer && (
+              <button type="button" className="toast-undo" onClick={() => { setOffer(null); setToast(null); offer.run(); }}>{offer.label}</button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
     </div>
+    </TagContext.Provider>
   );
 }
 
@@ -624,75 +986,206 @@ function Backdrop() {
   );
 }
 
-function Block({ id, t, children, active, onEdit, onHide }: { id: BlockId; t: Dict; children: ReactNode; active: boolean; onEdit?: () => void; onHide: () => void }) {
-  const controls = useDragControls();
+// Dragging a card, from the canvas or out of the library. The drop place is the nearest card in the
+// preview; two half cards are told apart left and right, everything else above and below.
+interface Drag {
+  card: RepoCard;
+  x: number;
+  y: number;
+  at: { id: string; after: boolean; across: boolean } | null;
+}
+
+const isHalf = (card: RepoCard) => card.look?.width === "half" && !!CARDS[card.type].section;
+
+function dragCard(e: Press, card: RepoCard, show: (d: Drag | null) => void, drop: (at: { id: string; after: boolean }) => void) {
+  if (e.button !== 0) return;
+  const from = { x: e.clientX, y: e.clientY };
+  let last: Drag | null = null;
+  let frame = 0;
+
+  const find = (x: number, y: number): Drag["at"] => {
+    const canvas = document.querySelector("[data-canvas]");
+    const area = canvas?.getBoundingClientRect();
+    if (!canvas || !area || x < area.left || x > area.right) return null;
+    let best: Drag["at"] = null;
+    let near = Infinity;
+    for (const el of canvas.querySelectorAll<HTMLElement>("[data-card]")) {
+      const r = el.getBoundingClientRect();
+      const away = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      if (away >= near) continue;
+      near = away;
+      const across = isHalf(card) && el.dataset.half === "true";
+      best = el.dataset.card === card.id ? null : { id: el.dataset.card!, across, after: across ? x > r.left + r.width / 2 : y > r.top + r.height / 2 };
+    }
+    return best;
+  };
+
+  // Near the top or bottom edge the page scrolls along.
+  const scroll = () => {
+    if (last) {
+      const by = last.y < 130 ? -14 : last.y > innerHeight - 70 ? 14 : 0;
+      if (by) {
+        scrollBy(0, by);
+        last = { ...last, at: find(last.x, last.y) };
+        show(last);
+      }
+    }
+    frame = requestAnimationFrame(scroll);
+  };
+  const move = (ev: PointerEvent) => {
+    if (!last && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 6) return;
+    if (!last) frame = requestAnimationFrame(scroll);
+    ev.preventDefault();
+    last = { card, x: ev.clientX, y: ev.clientY, at: find(ev.clientX, ev.clientY) };
+    show(last);
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", up);
+    removeEventListener("pointercancel", stop);
+    removeEventListener("keydown", key, true);
+    if (last) {
+      // The release also counts as a click on whatever is under it; that one is not meant.
+      const eat = (ev: Event) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      addEventListener("click", eat, { capture: true, once: true });
+      setTimeout(() => removeEventListener("click", eat, true), 0);
+    }
+    last = null;
+    show(null);
+  };
+  const up = () => {
+    const at = last?.at;
+    stop();
+    if (at) drop({ id: at.id, after: at.after });
+  };
+  const key = (ev: KeyboardEvent) => {
+    if (ev.key !== "Escape") return;
+    ev.stopPropagation();
+    stop();
+  };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+  addEventListener("pointercancel", stop);
+  addEventListener("keydown", key, true);
+}
+
+// A card in the preview, with its tools.
+function CardBlock({ card, t, children, active, empty, drag, first, last, onEdit, onHide, onMove, onAdd, onGrip }: {
+  card: RepoCard; t: Dict; children: ReactNode; active: boolean; empty: boolean; drag: Drag | null; first: boolean; last: boolean;
+  onEdit: () => void; onHide: () => void; onMove: (by: -1 | 1) => void; onAdd: () => void; onGrip: (e: Press) => void;
+}) {
+  const half = isHalf(card) && !empty;
+  const at = drag?.at?.id === card.id ? drag.at : null;
+  const drop = at ? ` drop-${at.across ? (at.after ? "right" : "left") : at.after ? "below" : "above"}` : "";
   return (
-    <Reorder.Item
-      value={id}
-      as="div"
-      className={`block${active ? " active" : ""}${onEdit ? " editable" : ""}`}
-      dragListener={false}
-      dragControls={controls}
+    <motion.div
+      layout="position"
+      data-card={card.id}
+      data-half={half}
+      className={`block editable${active ? " active" : ""}${half ? " half" : ""}${drag?.card.id === card.id ? " dragged" : ""}${drop}`}
       initial={{ opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.9 }}
       transition={spring}
-      whileDrag={{ scale: 1.02, zIndex: 10 }}
       onClick={onEdit}
     >
       {children}
+      {empty && (
+        <span className="block-empty">
+          <Glyph name="info" size={18} />
+          {t.cardEmpty.replace("{card}", t.cardTypes[card.type])}
+        </span>
+      )}
       <div className="block-tools" onClick={(e) => e.stopPropagation()}>
-        <span className="tool grip" onPointerDown={(e) => controls.start(e)} title={t.move}>
+        <span className="tool grip" onPointerDown={(e) => { e.preventDefault(); onGrip(e); }} title={t.move}>
           <Glyph name="drag_indicator" size={20} />
         </span>
-        {onEdit && <IconButton icon="edit" title={t.edit} onClick={onEdit} />}
+        {!first && <IconButton icon="arrow_upward" title={t.moveUp} onClick={() => onMove(-1)} />}
+        {!last && <IconButton icon="arrow_downward" title={t.moveDown} onClick={() => onMove(1)} />}
+        <IconButton icon="library_add" title={t.addBelow} onClick={onAdd} />
         <IconButton icon="visibility_off" title={t.hide} onClick={onHide} />
       </div>
-    </Reorder.Item>
+    </motion.div>
   );
 }
 
-function BlockView({ id, config, data, src, size, fill, ratio, t }: { t: Dict; id: BlockId; config: Config; data: Data; src: (n: string) => string; size: (n: string) => number; fill: (n: string) => number; ratio: (n: string) => number }) {
-  if (id === "projects") {
-    const repos = projectList(config, data);
-    return (
-      <div className="cards">
-        {repos.map((r) => (
-          <img draggable={false} key={r.name} src={src(`project-${slug(r.name)}`)} alt={r.name} style={{ aspectRatio: 1 / (ratio(`project-${slug(r.name)}`) || 1) }} />
-        ))}
-      </div>
-    );
-  }
-  // The commands are also folded under the card so they can be copied; the preview shows the same.
-  if (config.mode === "repo" && (id === "install" || id === "build" || id === "usage")) {
-    const code = commands(config[id].lines);
-    return (
-      <>
-        <img draggable={false} className="full" src={src(id)} alt={id} style={{ aspectRatio: 1 / (ratio(id) || 1) }} />
-        {code && <CodeBlock code={code} t={t} />}
-      </>
-    );
-  }
-  if (id === "socials") return <LinkRow prefix="social" count={config.socials.items.length} src={src} size={size} fill={fill} ratio={ratio} />;
-  if (id === "buttons") return <LinkRow prefix="button" count={config.buttons.items.length} src={src} size={size} fill={fill} ratio={ratio} />;
-  return <img draggable={false} className="full" src={src(id)} alt={id} style={{ aspectRatio: 1 / (ratio(id) || 1) }} />;
+interface Areas {
+  w: number;
+  h: number;
+  hot: Hot[];
 }
 
-// Folded away under the card, as in the README: open it to copy.
+// A drawn card with the areas that lead somewhere in the README. A click still opens the editor; with
+// Ctrl or Cmd it follows the link. Copy buttons copy and galleries step right here.
+type OnStep = (uid: string, seconds: number) => void;
+
+function Picture({ src, alt, ratio, hot, onStep, t }: { src: string; alt: string; ratio: number; hot?: Areas; onStep: OnStep; t: Dict }) {
+  const drawn = useRef(performance.now());
+  const [done, setDone] = useState(-1);
+  useEffect(() => {
+    if (done < 0) return;
+    const id = setTimeout(() => setDone(-1), 1600);
+    return () => clearTimeout(id);
+  }, [done]);
+  return (
+    <div className="picture">
+      <img draggable={false} className="full" onLoad={() => { drawn.current = performance.now(); }} src={src} alt={alt} style={{ aspectRatio: 1 / (ratio || 1) }} />
+      {hot?.hot.map((x, n) => {
+        const at = { "--x": x.x / hot.w, "--y": x.y / hot.h, "--w": x.w / hot.w, "--h": x.h / hot.h } as CSSProperties;
+        if (x.copy !== undefined) {
+          return (
+            <button key={n} type="button" className={`hot copy${done === n ? " done" : ""}`} style={at} title={done === n ? t.codeCopied : t.copyCode} aria-label={t.copyCode}
+              onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(x.copy!).then(() => setDone(n)).catch(() => {}); }}
+            >
+              {done === n && <Glyph name="check" size={20} />}
+            </button>
+          );
+        }
+        const out = /^(https?:|mailto:)/i.test(x.url);
+        if (x.step) {
+          return (
+            <button key={n} type="button" className="hot still" style={at} title={out ? x.url : t.pictureNext} aria-label={t.pictureNext}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (out && (e.ctrlKey || e.metaKey)) open(x.url, "_blank", "noopener");
+                else onStep(x.pic!, (performance.now() - drawn.current) / 1000);
+              }}
+            />
+          );
+        }
+        if (!out) return null;
+        return <a key={n} className="hot" style={at} href={x.url} target="_blank" rel="noreferrer" title={x.url} draggable={false} onClick={(e) => (e.ctrlKey || e.metaKey ? e.stopPropagation() : e.preventDefault())} aria-label={x.alt || x.url} />;
+      })}
+    </div>
+  );
+}
+
+function CardView({ card, config, src, size, fill, ratio, hot, onStep, t }: { card: RepoCard; onStep: OnStep; hot?: Areas; config: Config; src: (n: string) => string; size: (n: string) => number; fill: (n: string) => number; ratio: (n: string) => number; t: Dict }) {
+  const name = cardNames(config).get(card.id) ?? card.type;
+  if (card.type === "socials" || card.type === "buttons") return <LinkRow prefix={rowPrefix(name)} count={(card.data as Config["socials"]).items.length} src={src} size={size} fill={fill} ratio={ratio} />;
+  return (
+    <>
+      <Picture src={src(name)} alt={card.title ?? card.type} ratio={ratio(name)} hot={hot} onStep={onStep} t={t} />
+      {codeUnder(card).map((x, n) => <CodeBlock key={n} code={x.text} t={t} />)}
+    </>
+  );
+}
+
+// GitHub's own code block, which brings its copy button along.
 function CodeBlock({ code, t }: { code: string; t: Dict }) {
   const [done, setDone] = useState(false);
   return (
-    <details className="code-block" onClick={(e) => e.stopPropagation()}>
-      <summary>{t.copyCode}</summary>
-      <div className="code-body">
-        <pre>{code}</pre>
-        <IconButton
-          icon={done ? "check" : "content_copy"}
-          title={done ? t.codeCopied : t.copyCode}
-          onClick={() => navigator.clipboard?.writeText(code).then(() => { setDone(true); setTimeout(() => setDone(false), 1600); })}
-        />
-      </div>
-    </details>
+    <div className="code-block" onClick={(e) => e.stopPropagation()}>
+      <pre>{code}</pre>
+      <IconButton
+        icon={done ? "check" : "content_copy"}
+        title={done ? t.codeCopied : t.copyCode}
+        onClick={() => navigator.clipboard?.writeText(code).then(() => { setDone(true); setTimeout(() => setDone(false), 1600); }).catch(() => {})}
+      />
+    </div>
   );
 }
 
@@ -729,7 +1222,9 @@ function Sheet({ title, children, onClose, wide, t }: { title: string; children:
   );
 }
 
-type Phase = "choose" | "zip" | "code" | "confirm" | "work" | "done" | "error";
+// How the daily update gets past the rules: with a deploy key, or as pull requests.
+type Way = "key" | "pulls";
+type Phase = "choose" | "zip" | "code" | "confirm" | "check" | "rules" | "work" | "done" | "error";
 
 function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dict; config: Config; data: Data; avatar: string | null; onLogin: (l: string) => void; onClose: () => void; mode: Mode }) {
   const [phase, setPhase] = useState<Phase>("choose");
@@ -737,6 +1232,11 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dic
   const [step, setStep] = useState(0);
   const [error, setError] = useState("");
   const [login, setLogin] = useState(config.login);
+  // What the rules of the repository say about the daily update, and what was picked to get past them.
+  const [updates, setUpdates] = useState<Updates | null>(null);
+  const [way, setWay] = useState<Way | null>(null);
+  const [pull, setPull] = useState<string | null>(null);
+  const [byHand, setByHand] = useState(false);
   const token = useRef("");
   const abort = useRef(new AbortController());
   useEffect(() => () => abort.current.abort(), []);
@@ -744,18 +1244,32 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dic
   const fail = (e: unknown) => {
     const key = e instanceof InstallError ? e.message : "auth";
     if (key === "cancel") return;
-    setError((t.installErrors as Record<string, string>)[key] ?? t.installErrors.auth);
+    setError((t.installErrors as Record<string, string>)[key] ?? t.installErrors.upload);
     setPhase("error");
   };
 
   const repo = mode === "repo";
   const org = !repo && config.kind === "org";
   const target = (who: string) => (repo ? config.repoName ?? who : PROFILE_REPO(who, org));
-  const upload = async (who: string) => {
+  const check = async (who: string) => {
+    setPhase("check");
+    const found = await checkUpdates(token.current, who, target(who));
+    setUpdates(found);
+    if (found.blocked && !found.ready) setPhase("rules");
+    else await upload(who, null, found);
+  };
+  const upload = async (who: string, pick: Way | null, found: Updates | null = updates) => {
+    setWay(pick);
+    setStep(0);
+    setByHand(false);
     setPhase("work");
     await loadRenderer();
+    if (pick === "key" && found) await addDeployKey(token.current, who, target(who), found);
+    if (pick === "pulls") setByHand(!(await allowPulls(token.current, who, target(who))));
+    const first = pick ? 1 : 0;
+    setStep(first);
     const c = { ...config, login: who };
-    await install(token.current, who, profileFiles(c, data, avatar), setStep, target(who), org, !repo);
+    setPull(await install(token.current, who, profileFiles(c, data, avatar), (n) => setStep(first + n), target(who), org, !repo));
     setPhase("done");
   };
 
@@ -775,7 +1289,7 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dic
       if (!org && !repo && who !== config.login) onLogin(who);
 
       if (await existingReadme(token.current, owner, target(owner), org, repo ? ".readme/readme.json" : "profile.json")) setPhase("confirm");
-      else await upload(owner);
+      else await check(owner);
     } catch (e) {
       fail(e);
     }
@@ -853,16 +1367,45 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dic
         <p>{(repo ? t.repoReplaceText : t.replaceText).replace("{repo}", `${login}/${target(login)}`)}</p>
         <div className="dialog-actions">
           <Button kind="text" onClick={onClose}>{t.cancel}</Button>
-          <Button onClick={() => upload(login).catch(fail)}>{t.replace}</Button>
+          <Button onClick={() => check(login).catch(fail)}>{t.replace}</Button>
         </div>
       </div>
+    ));
+  } else if (phase === "check") {
+    content = panel("check", (
+      <div className="get-center">
+        <h2>{t.rulesCheck}</h2>
+        <Loader />
+      </div>
+    ));
+  } else if (phase === "rules" && updates) {
+    content = panel("rules", (
+      <>
+        <div className="get-center">
+          <Glyph name="info" size={40} className="get-icon" />
+          <h2>{t.rulesTitle}</h2>
+          <p>{t.rulesText.replace("{repo}", `${login}/${target(login)}`).replace("{rules}", updates.names.join(", "))}</p>
+        </div>
+        <div className="get-options">
+          <motion.button type="button" className={`get-option${updates.noKey ? "" : " main"}`} disabled={!!updates.noKey} onClick={() => upload(login, "key").catch(fail)} whileTap={{ scale: 0.97 }} transition={bouncy}>
+            <Glyph name="key" size={28} />
+            <span className="get-option-title">{t.rulesKey}</span>
+            <span className="get-option-text">{updates.noKey === "admin" ? t.rulesKeyAdmin : updates.noKey ? t.rulesKeyRule : `${t.rulesKeyText}${updates.open.length ? ` ${t.rulesKeyOpen.replace("{rules}", updates.open.map((r) => r.name).join(", "))}` : ""}`}</span>
+          </motion.button>
+          <motion.button type="button" className={`get-option${updates.noKey ? " main" : ""}`} onClick={() => upload(login, "pulls").catch(fail)} whileTap={{ scale: 0.97 }} transition={bouncy}>
+            <Glyph name="commit" size={28} />
+            <span className="get-option-title">{t.rulesPulls}</span>
+            <span className="get-option-text">{t.rulesPullsText}</span>
+          </motion.button>
+        </div>
+      </>
     ));
   } else if (phase === "work") {
     content = panel("work", (
       <div className="get-center">
         <h2>{t.installing}</h2>
         <ol className="work-steps">
-          {t.workSteps.map((label, i) => (
+          {[...(way ? [t.workUpdates] : []), ...t.workSteps].map((label, i) => (
             <li key={label} className={i < step ? "done" : i === step ? "now" : ""}>
               <span className="work-mark">{i < step ? <Glyph name="check" size={18} /> : i === step ? <Loader /> : null}</span>
               {label}
@@ -875,11 +1418,15 @@ function GetDialog({ t, config, data, avatar, onLogin, onClose, mode }: { t: Dic
     content = panel("done", (
       <div className="get-center">
         <Morph shape="flower" size={72} spin className="get-icon" />
-        <h2>{t.doneTitle}</h2>
-        <p>{t.doneText}</p>
+        <h2>{pull ? t.donePull : repo ? t.repoDoneTitle : t.doneTitle}</h2>
+        <p>{pull ? t.donePullText : repo ? t.repoDoneText : t.doneText}</p>
+        {byHand && <p>{t.pullsByHand}</p>}
         <div className="dialog-actions center">
+          {byHand && <Button kind="tonal" icon="open_in_new" href={`https://github.com/${login}/${target(login)}/settings/actions`}>{t.openSettings}</Button>}
+          {pull ? <Button icon="open_in_new" href={pull}>{t.openPull}</Button> : <>
           <Button kind="tonal" icon="monitoring" href={`https://github.com/${login}/${target(login)}/actions/workflows/${repo ? "update-readme.yml" : "update.yml"}`}>{t.openActions}</Button>
           <Button icon={repo ? "book_2" : "person"} href={repo ? `https://github.com/${login}/${target(login)}` : `https://github.com/${login}`}>{repo ? t.openRepo : t.openProfile}</Button>
+          </>}
         </div>
       </div>
     ));

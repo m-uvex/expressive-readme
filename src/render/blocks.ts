@@ -1,9 +1,11 @@
-import { chip, esc, fit, icon, mix, pop, shape, svg, textWidth, TEXT_ICON, txt, wrap } from "./kit";
+import { chip, icon, lines, pop, shape, svg, textWidth, turning, txt, wrap } from "./kit";
+import { DEFAULT_DECOR } from "./decor";
 import { tileIcon, tileValue, TILE_META } from "./tiles";
-import type { Config, Data, Divider, DividerShape, Group, Icons, LinkButton, Palette, Repo, ShapeName, Social, Tile } from "./types";
+import type { Config, Data, Divider, DividerShape, Icons, LinkButton, Palette, Repo, ShapeName, Social, Tile } from "./types";
 
 export const W = 840;
 export const CARD_SHAPES: ShapeName[] = ["cookie", "clover", "sunny", "flower"];
+
 export const REPO_URL = "https://github.com/m-uvex/expressive-readme";
 export const SITE_URL = "https://readme.muvex.dev/";
 export const ORIGINAL_REPO_URL = "https://github.com/metawka/expressive-profile";
@@ -49,70 +51,89 @@ export interface Ctx {
   i: Icons;
 }
 
-export function sectionTitle(x: number, y: number, label: string, ic: string, { p, i }: Ctx, delay = 0) {
-  const tile = `<path class="pop" style="animation-delay:${delay.toFixed(2)}s" d="${shape("cookie", x + 20, y + 20, 20)}" fill="${p.primaryContainer}"/>`;
-  const glyph = pop(icon(i, ic, x + 9, y + 9, 22, p.onPrimaryContainer), delay + 0.05);
-  return tile + glyph + txt(x + 54, y + 28, fit(label, 24, W - x - 82, 600), 24, p.onSurface, { weight: 600, cls: "up", delay });
+// An address left empty leads to the repository or the profile itself.
+export function buttonUrl(c: Config, url: string) {
+  return url || (c.mode === "repo" ? `https://github.com/${c.login}/${c.repoName}` : `https://github.com/${c.login}`);
 }
 
 // Hero
-export function hero(ctx: Ctx, avatar: string | null) {
+export function hero(ctx: Ctx, hc: Config["hero"], avatar: string | null) {
   const { c, p, i } = ctx;
-  const h = 300;
+  const x = 294;
+  const room = W - x - 40;
+  const name = hc.name || (c.mode === "repo" && c.repoName) || c.login;
+  // A long name gets smaller first and then takes a second line. The header grows with its words.
+  const size = Math.max(40, Math.min(68, room / Math.max(1, textWidth(name, 1, 700))));
+  const names = wrap(name, size, room, 700);
+  const greeting = wrap(hc.greeting, 22, room, 500);
+  const sub = hc.subtitle.trim() ? wrap(hc.subtitle, 19, 430, 400) : [];
+  const nameY = 156 + (greeting.length - 1) * 28;
+  const subY = nameY + (names.length - 1) * size * 1.08 + 38;
+  const chips: { x: number; y: number; n: number }[] = [];
+  let cx = x;
+  let low = 0; // the tallest chip of the row
+  let cy = Math.max(subY + 42, subY + (sub.length - 1) * 26 + 16);
+  hc.chips.forEach((item, n) => {
+    const [, w, tall] = chip(i, p, 0, 0, item.label, { icon: item.icon, max: W - x - 24 });
+    if (cx > x && cx + w > W - 24) {
+      cx = x;
+      cy += low + 8;
+      low = 0;
+    }
+    low = Math.max(low, tall);
+    chips.push({ x: cx, y: cy, n });
+    cx += w + 8;
+  });
+  const h = Math.max(300, chips.length ? cy + low + 28 : subY + (sub.length - 1) * 26 + 40);
+  const more = h - 300;
+
   const b = [`<clipPath id="card"><rect width="${W}" height="${h}" rx="32"/></clipPath>`];
   b.push(`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainer}"/>`);
   b.push('<g clip-path="url(#card)">');
-  b.push(`<path class="spin" d="${shape("flower", 780, 30, 150)}" fill="${p.primaryContainer}"/>`);
-  b.push(`<path class="bob" d="${shape("clover", 690, 292, 62)}" fill="${p.tertiaryContainer}"/>`);
-  b.push(`<path class="spin-r" d="${shape("sunny", 812, 236, 34)}" fill="${p.secondaryContainer}"/>`);
-  b.push("</g>");
-  const cx = 150;
-  const cy = 150;
-  // The picture is cut with its own mask; the shape behind it is chosen separately and follows the mask until set.
-  const maskShape = c.hero.avatarShape;
-  const haloShape = c.hero.haloShape ?? maskShape;
-  const motion = c.hero.avatarMotion ?? "halo";
-  const source = c.hero.avatarSource ?? "github";
-  const image = source === "upload" ? c.hero.avatarImage || null : source === "github" ? avatar : null;
-  const glyph = source === "icon" ? c.hero.avatarIcon || "person" : "person";
-  // "both" turns the shape behind against the mask; "same" turns them together.
-  if (motion === "halo" || motion === "both" || motion === "same") b.push(`<path class="${motion === "both" ? "spin-r" : "spin"}" d="${shape(haloShape, cx, cy, 112)}" fill="${p.primary}" opacity=".9"/>`);
-  // Spinning turns the mask only; the picture or icon on top stays upright.
-  const turn = (motion === "spin" || motion === "both" || motion === "same") && c.motion ? `<animateTransform attributeName="transform" type="rotate" from="0 ${cx} ${cy}" to="360 ${cx} ${cy}" dur="40s" repeatCount="indefinite"/>` : "";
-  b.push(`<clipPath id="ava"><path d="${shape(maskShape, cx, cy, 98)}">${turn}</path></clipPath>`);
-  b.push(`<path d="${shape(maskShape, cx, cy, 102)}" fill="${p.surfaceContainer}">${turn}</path>`);
-  if (image) {
-    b.push(`<g class="fade"><image href="${image}" x="${cx - 100}" y="${cy - 100}" width="200" height="200" clip-path="url(#ava)" preserveAspectRatio="xMidYMid slice"/></g>`);
-  } else {
-    b.push(`<path d="${shape(maskShape, cx, cy, 98)}" fill="${p.primaryContainer}">${turn}</path>`);
-    b.push(icon(i, glyph, cx - 44, cy - 44, 88, p.onPrimaryContainer));
+  for (const item of hc.decor ?? DEFAULT_DECOR) {
+    // Shapes in the lower half stay with the lower edge.
+    const dy = item.y + (item.y > 150 ? more : item.y === 150 ? more / 2 : 0);
+    const cls = item.motion && item.motion !== "none" ? item.motion : "";
+    const rot = item.rot ? ` transform="rotate(${item.rot} ${item.x} ${dy})"` : "";
+    const op = item.opacity != null && item.opacity < 1 ? ` opacity="${item.opacity}"` : "";
+    b.push(turning(item.shape, item.x, dy, item.size, cls, p[item.tone ?? "primaryContainer"], op + rot));
   }
-  const x = 294;
-  const name = c.hero.name || (c.mode === "repo" && c.repoName) || c.login;
-  const room = W - x - 40;
-  const size = Math.min(68, room / Math.max(1, textWidth(name, 1, 700)));
-  b.push(txt(x, 92, c.hero.greeting, 22, p.onSurfaceVariant, { weight: 500, cls: "up", delay: 0.1 }));
-  b.push(pop(txt(x - 3, 156, name, size, p.onSurface, { cls: "wght" }), 0.2, "up"));
-  const lines = wrap(c.hero.subtitle, 19, 430, 400, 2);
-  let extra = "";
-  if (c.hero.typing && c.motion && lines.join("")) {
-    const [body, css] = typing(lines, x, p);
-    b.push(body);
-    extra = css;
-  } else lines.forEach((line, n) => {
-    b.push(txt(x, 194 + n * 26, line, 19, p.onSurfaceVariant, { cls: "up", delay: 0.35 + n * 0.08 }));
-  });
-  let cx2 = x;
-  c.hero.chips.forEach((item, n) => {
-    const [g, w] = chip(i, p, cx2, 236, item.label, { icon: item.icon, delay: 0.6 + n * 0.1, style: "tonal" });
-    if (cx2 + w > W - 24) return;
-    b.push(g);
-    cx2 += w + 8;
-  });
-  return svg(W, h, b.join(""), `${c.hero.greeting} ${name}`, c.motion, extra);
+  b.push("</g>");
+
+  const ax = 150;
+  const ay = h / 2;
+  const maskShape = hc.avatarShape;
+  const haloShape = hc.haloShape ?? maskShape;
+  const motion = hc.avatarMotion;
+  const source = hc.avatarSource ?? "github";
+  const image = source === "upload" ? hc.avatarImage || null : source === "github" ? avatar : null;
+  const glyph = source === "icon" ? hc.avatarIcon || "person" : "person";
+  // The outline of the picture and the shape behind it run on one clock, at one speed, so they never
+  // drift apart. The picture itself stays upright.
+  const turn = (back = false) =>
+    motion === "none" || !c.motion ? "" : `<animateTransform attributeName="transform" type="rotate" from="${back ? 360 : 0} ${ax} ${ay}" to="${back ? 0 : 360} ${ax} ${ay}" begin="0s" dur="40s" repeatCount="indefinite"/>`;
+  b.push(`<path d="${shape(haloShape, ax, ay, 112)}" fill="${p.primary}" opacity=".9">${turn(motion === "both")}</path>`);
+  b.push(`<clipPath id="ava"><path d="${shape(maskShape, ax, ay, 98)}">${turn()}</path></clipPath>`);
+  b.push(`<path d="${shape(maskShape, ax, ay, 102)}" fill="${p.surfaceContainer}">${turn()}</path>`);
+  if (image) {
+    b.push(`<g class="fade"><image href="${image}" x="${ax - 100}" y="${ay - 100}" width="200" height="200" clip-path="url(#ava)" preserveAspectRatio="xMidYMid slice"/></g>`);
+  } else {
+    b.push(`<path d="${shape(maskShape, ax, ay, 98)}" fill="${p.primaryContainer}">${turn()}</path>`);
+    b.push(icon(i, glyph, ax - 44, ay - 44, 88, p.onPrimaryContainer));
+  }
+
+  b.push(lines(greeting, x, 92, 28, 22, p.onSurfaceVariant, { weight: 500, cls: "up", delay: 0.1 }));
+  b.push(pop(lines(names, x - 3, nameY, size * 1.08, size, p.onSurface, { cls: "wght" }), 0.2, "up"));
+  if (hc.typing && c.motion && sub.length) b.push(typing(sub, x, subY, p));
+  else sub.forEach((line, n) => b.push(txt(x, subY + n * 26, line, 19, p.onSurfaceVariant, { cls: "up", delay: 0.35 + n * 0.08 })));
+  for (const at of chips) {
+    const item = hc.chips[at.n];
+    b.push(chip(i, p, at.x, at.y, item.label, { icon: item.icon, delay: 0.6 + at.n * 0.1, style: "tonal", max: W - x - 24 })[0]);
+  }
+  return svg(W, h, b.join(""), `${hc.greeting} ${name}`, c.motion);
 }
 
-function typing(lines: string[], x: number, p: Palette): [string, string] {
+function typing(lines: string[], x: number, top: number, p: Palette): string {
   const t0 = 0.7;
   const step = 0.05;
   const chars = lines.map((l) => [...l]);
@@ -129,7 +150,7 @@ function typing(lines: string[], x: number, p: Palette): [string, string] {
     `<animate attributeName="${attr}" values="${values.join(";")}" keyTimes="${times}" calcMode="discrete" dur="${dur.toFixed(2)}s" fill="freeze"/>`;
   const out: string[] = [];
   lines.forEach((line, li) => {
-    const y = 194 + li * 26;
+    const y = top + li * 26;
     const full = textWidth(line, 19) + 4;
     const widths = ["0", ...ks.map((k) => revealed(li, k).toFixed(1))];
     out.push(`<clipPath id="tc${li}"><rect x="${x - 2}" y="${y - 22}" width="${full}" height="30">${smil("width", widths)}</rect></clipPath>`);
@@ -139,7 +160,7 @@ function typing(lines: string[], x: number, p: Palette): [string, string] {
   const pos = (k: number) => {
     let li = chars.findIndex((_, i) => k <= starts[i] + chars[i].length);
     if (li < 0) li = last;
-    return [x + revealed(li, k), 194 + li * 26];
+    return [x + revealed(li, k), top + li * 26];
   };
   const [fx, fy] = pos(n);
   const moves = [pos(0), ...ks.map(pos)].map(([cx, cy]) => `${(cx - fx).toFixed(1)} ${cy - fy}`);
@@ -149,487 +170,162 @@ function typing(lines: string[], x: number, p: Palette): [string, string] {
       `<animate attributeName="opacity" values="1;0" calcMode="discrete" dur="1s" begin="${dur.toFixed(2)}s" repeatCount="indefinite"/>` +
       `</rect>`,
   );
-  return [out.join(""), ""];
+  return out.join("");
 }
 
-// About
-// A card of icon rows, optionally split into categories. About and features share it.
-export function groupCard(ctx: Ctx, title: string, titleIcon: string, groups: Group[]) {
-  const { c, p, i } = ctx;
-  const row = 54;
-  const b: string[] = [];
-  let y = 86;
-  let n = 0;
-  groups.forEach((group, gi) => {
-    if (gi) y += 14;
-    if (group.title) b.push(txt(28, y + 14, group.title.toUpperCase(), 12, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1, extra: ' letter-spacing="1.4"' }));
-    if (group.title) y += 26;
-    group.items.forEach((item) => {
-      const top = y;
-      const mid = top + (row - 8) / 2;
-      b.push(`<g class="up" style="animation-delay:${(0.15 + n * 0.1).toFixed(2)}s">`);
-      b.push(`<rect x="28" y="${top}" width="${W - 56}" height="${row - 8}" rx="16" fill="${p.surfaceContainerHigh}"/>`);
-      b.push(`<circle cx="54" cy="${mid}" r="15" fill="${p.secondaryContainer}"/>`);
-      b.push(icon(i, item.icon, 45, mid - 9, 18, p.onSecondaryContainer));
-      b.push(txt(82, mid + 6, fit(item.label, 17, W - 130, 500), 17, p.onSurface, { weight: 500 }));
-      b.push("</g>");
-      y += row;
-      n++;
-    });
-  });
-  const h = y + 6;
-  const head = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`, sectionTitle(28, 26, title, titleIcon, ctx)];
-  return svg(W, h, head.join("") + b.join(""), title, c.motion);
-}
-
-export function about(ctx: Ctx) {
-  return groupCard(ctx, ctx.c.about.title, "favorite", ctx.c.about.groups);
-}
-
-// Stack
-export function stack(ctx: Ctx) {
-  const { c, p, i } = ctx;
-  let y = 86;
-  let d = 0.1;
-  const groups: string[] = [];
-  for (const group of c.stack.groups) {
-    if (group.title) groups.push(txt(28, y + 14, group.title.toUpperCase(), 12, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: d, extra: ' letter-spacing="1.4"' }));
-    let x = 28;
-    let cy = group.title ? y + 26 : y;
-    for (const item of group.items) {
-      const [, w] = chip(i, p, 0, 0, item.label, { icon: item.icon });
-      if (x + w > W - 28) {
-        x = 28;
-        cy += 44;
-      }
-      groups.push(chip(i, p, x, cy, item.label, { icon: item.icon, delay: d })[0]);
-      x += w + 8;
-      d += 0.05;
-    }
-    y = cy + 36 + 22;
-  }
-  const h = y + 6;
-  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
-  b.push(sectionTitle(28, 26, c.stack.title, "code", ctx));
-  b.push(...groups);
-  return svg(W, h, b.join(""), c.stack.title, c.motion);
-}
-
-// Projects
+// The icon that suits a project best, going by its name, words and language.
 export function pickIcon(repo: Repo) {
   const hay = ` ${repo.name} ${repo.text} ${repo.topics.join(" ")} `.toLowerCase().replace(/-/g, " ");
   for (const [keys, name] of ICON_RULES) if (keys.some((k) => hay.includes(k))) return name;
   return (repo.language && LANG_ICONS[repo.language]) || "code";
 }
 
-function repoTags(repo: Repo) {
-  const tags = repo.language ? [repo.language] : [];
-  const hay = `${repo.text} ${repo.topics.join(" ")}`.toLowerCase();
-  if (hay.includes("winui") && !tags.includes("WinUI 3")) tags.push("WinUI 3");
-  return tags;
+// One figure: a rounded tile with a shaped icon, the number and its label. The label may take several lines.
+function statText(t: Tile, d: Data, w: number, size: number) {
+  const value = tileValue(t, d);
+  const vs = Math.max(17, Math.min(size, (w - 76) / Math.max(1, textWidth(value, 1, 700))));
+  const values = wrap(value, vs, w - 76, 700);
+  const ls = Math.max(12.5, Math.min(14, (w - 32) / Math.max(1, textWidth(t.label, 1, 500))));
+  return { values, vs, labels: wrap(t.label, ls, w - 32, 500), ls };
 }
 
-export function projectList(c: Config, d: Data): Repo[] {
-  if (c.projects.source === "manual") {
-    return c.projects.repos
-      .map((n) => d.all.find((r) => r.name === n) ?? customRepo(c, n))
-      .filter((r): r is Repo => !!r);
-  }
-  return d.pins;
+export function statHeight(t: Tile, d: Data, w: number, size = 30) {
+  const { values, vs, labels } = statText(t, d, w, size);
+  return Math.ceil(96 + (values.length - 1) * vs * 1.15 + (labels.length - 1) * 18);
 }
 
-// Repositories added by URL, on any git host.
-function customRepo(c: Config, name: string): Repo | undefined {
-  const r = c.projects.custom?.find((x) => x.name === name);
-  if (!r) return undefined;
-  return { name: r.name, url: r.url, text: r.text, fork: false, stars: 0, language: r.language || null, topics: [], external: true };
-}
-
-export function projectView(c: Config, repo: Repo, index: number) {
-  const o = c.projects.overrides[repo.name] ?? {};
-  return {
-    title: repo.name,
-    text: o.text || repo.text || c.projects.empty,
-    icon: o.icon || pickIcon(repo),
-    shape: o.shape || CARD_SHAPES[index % CARD_SHAPES.length],
-    tags: repoTags(repo),
-  };
-}
-
-export function card(ctx: Ctx, repo: Repo, index: number) {
-  const { c, p, i } = ctx;
-  const w = 412;
-  const h = 232;
-  const d0 = 0.08 * index;
-  const v = projectView(c, repo, index);
-  const b = [`<rect width="${w}" height="${h}" rx="28" fill="${p.surfaceContainerHigh}"/>`];
-  b.push(pop(`<path class="spin" d="${shape(v.shape, 52, 52, 30)}" fill="${p.primaryContainer}"/>`, d0));
-  b.push(pop(icon(i, v.icon, 39, 39, 26, p.onPrimaryContainer), d0 + 0.08));
-  b.push(`<circle cx="${w - 40}" cy="40" r="18" fill="${p.surfaceContainerHighest}"/>`);
-  b.push(icon(i, "arrow_outward", w - 50, 30, 20, p.onSurfaceVariant));
-  const tx = 24;
-  const forkW = repo.fork ? textWidth(c.projects.fork, 12, 600) + 28 : 0;
-  const title = fit(v.title, 23, w - 48 - forkW, 650);
-  b.push(txt(tx, 116, title, 23, p.onSurface, { weight: 650, cls: "up", delay: d0 + 0.1 }));
-  if (repo.fork) {
-    const fw = textWidth(c.projects.fork, 12, 600) + 18;
-    const fx = tx + textWidth(title, 23, 650) + 10;
-    b.push(pop(
-      `<rect x="${fx.toFixed(1)}" y="98" width="${fw.toFixed(1)}" height="22" rx="11" fill="${p.tertiaryContainer}"/>` +
-        txt(fx + fw / 2, 113, c.projects.fork, 12, p.onTertiaryContainer, { weight: 600, anchor: "middle" }),
-      d0 + 0.25,
-    ));
-  }
-  wrap(v.text, 15, w - 48, 400, 2).forEach((line, n) => {
-    b.push(txt(tx, 142 + n * 21, line, 15, p.onSurfaceVariant, { cls: "up", delay: d0 + 0.18 + n * 0.05 }));
-  });
-  let x = tx;
-  v.tags.forEach((tag, n) => {
-    const [g, cw] = chip(i, p, x, 184, tag, { delay: d0 + 0.3 + n * 0.06, h: 28, size: 13, style: "tonal" });
-    b.push(g);
-    x += cw + 6;
-  });
-  if (!repo.external) {
-    const label = String(repo.stars);
-    const sw = textWidth(label, 14, 600);
-    b.push(pop(
-      icon(i, "star", w - 24 - sw - 22, 188, 19, p.primary) + txt(w - 24, 203, label, 14, p.onSurfaceVariant, { weight: 600, anchor: "end" }),
-      d0 + 0.4,
-    ));
-  }
-  return svg(w, h, b.join(""), v.title, c.motion);
-}
-
-// Stats
-// One figure: a rounded tile with a shaped icon, the number and its label.
 export function statTile(ctx: Ctx, t: Tile, n: number, x: number, y: number, w: number, h: number, size = 30) {
   const { p, i } = ctx;
   const meta = TILE_META[t.kind];
-  const value = tileValue(t, ctx.d);
-  const room = w - 62 - 14;
-  const vs = Math.min(size, Math.max(14, room / Math.max(1, textWidth(value, 1, 700))));
+  const { values, vs, labels, ls } = statText(t, ctx.d, w, size);
   const mid = y + 34;
-  const b: string[] = [`<g class="up" style="animation-delay:${(0.1 + n * 0.08).toFixed(2)}s">`];
-  b.push(`<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="24" fill="${p.surfaceContainerHigh}"/>`);
-  b.push(`<path d="${shape(meta.shape, x + 34, mid, 18)}" fill="${p.primaryContainer}"/>`);
-  b.push(icon(i, tileIcon(t), x + 24, mid - 10, 20, p.onPrimaryContainer));
-  b.push(txt(x + 62, y + 46, value, vs, p.onSurface, { weight: 700 }));
-  // A long label gets a little smaller before it gets cut.
-  const ls = Math.max(12, Math.min(14, (w - 32) / Math.max(1, textWidth(t.label, 1, 500))));
-  b.push(txt(x + 20, y + h - 18, fit(t.label, ls, w - 32, 500), ls, p.onSurfaceVariant, { weight: 500 }));
-  b.push("</g>");
-  return b.join("");
-}
-
-export function stats(ctx: Ctx) {
-  const { c, d, p } = ctx;
-  const s = c.stats;
-  const langs = s.showLanguages ? d.languages : [];
-  const total = langs.reduce((a, [, v]) => a + v, 0) || 1;
-  const legend: [number, number, string][] = [];
-  let x = 28;
-  let row = 0;
-  for (const [name, v] of langs) {
-    const label = `${name} ${((100 * v) / total).toFixed(1)}%`.replace(".0%", "%");
-    const lw = 15 + textWidth(label, 14, 500) + 18;
-    if (x + lw > W - 28) {
-      x = 28;
-      row++;
-    }
-    legend.push([x, row, label]);
-    x += lw;
-  }
-  const cols = s.showCalendar ? 2 : Math.min(4, Math.max(1, s.tiles.length));
-  const rows = Math.ceil(s.tiles.length / cols);
-  const tileW = s.showCalendar ? 184 : (W - 56 - 12 * (cols - 1)) / cols;
-  const calBottom = s.showCalendar ? 286 : 0;
-  const bottom = Math.max(86 + rows * 106 - 10, calBottom, 86);
-  const h = s.showLanguages && langs.length ? bottom + 112 + row * 26 : bottom + 22;
-  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
-  b.push(sectionTitle(28, 26, s.title, "monitoring", ctx));
-  s.tiles.forEach((t, n) => b.push(statTile(ctx, t, n, 28 + (n % cols) * (tileW + (s.showCalendar ? 12 : 12)), 86 + Math.floor(n / cols) * 106, tileW, 96)));
-  if (s.showCalendar) {
-    const rx = 432;
-    b.push(txt(rx, 100, s.calendar, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1 }));
-    const gap = 6;
-    const cw = (W - 28 - rx - gap * 6) / 7;
-    const ch = 46;
-    [...(s.weekdays + "       ").slice(0, 7)].forEach((letter, n) => {
-      b.push(txt(rx + n * (cw + gap) + cw / 2, 124, letter, 12, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.15, anchor: "middle" }));
-    });
-    const base = p.surfaceContainerHighest;
-    const levels = [base, mix(base, p.primary, 0.4), mix(base, p.primary, 0.65), mix(base, p.primary, 0.85), p.primary];
-    const peak = Math.max(1, ...d.days.flat().map((x) => x?.c ?? 0));
-    d.days.forEach((wk, wi) => {
-      wk.forEach((day, di) => {
-        const x = rx + di * (cw + gap);
-        const y = 136 + wi * (ch + 6);
-        const delay = 0.2 + (wi * 7 + di) * 0.025;
-        if (!day) {
-          b.push(`<rect class="pop" style="animation-delay:${delay.toFixed(3)}s" x="${(x + 0.75).toFixed(1)}" y="${y + 0.75}" width="${(cw - 1.5).toFixed(1)}" height="${ch - 1.5}" rx="14" fill="none" stroke="${p.outlineVariant}" stroke-width="1.5" stroke-dasharray="4 4"/>`);
-          return;
-        }
-        const lvl = day.c === 0 ? 0 : Math.min(4, 1 + Math.floor((3 * day.c) / peak + 0.5));
-        const fg = lvl >= 3 ? p.onPrimary : p.onSurfaceVariant;
-        let cell = `<rect x="${x.toFixed(1)}" y="${y}" width="${cw.toFixed(1)}" height="${ch}" rx="14" fill="${levels[lvl]}"/>`;
-        if (day.today) cell += `<rect x="${(x - 3).toFixed(1)}" y="${y - 3}" width="${(cw + 6).toFixed(1)}" height="${ch + 6}" rx="17" fill="none" stroke="${p.primary}" stroke-width="2"/>`;
-        cell += txt(x + cw / 2, y + ch / 2 + 5, String(day.day), 14, fg, { weight: 600, anchor: "middle" });
-        b.push(`<g class="pop" style="animation-delay:${delay.toFixed(3)}s">${cell}</g>`);
-      });
-    });
-  }
-  if (s.showLanguages && langs.length) {
-    const ly = bottom + 34;
-    b.push(txt(28, ly, s.languages, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.3 }));
-    const surf = p.surfaceContainerLow;
-    const colors = [p.primary, p.tertiary, p.secondary, mix(p.primary, surf, 0.45), mix(p.tertiary, surf, 0.45), mix(p.secondary, surf, 0.45), p.outline, p.outlineVariant];
-    const bw = W - 56;
-    const gaps = 4 * (langs.length - 1);
-    const widths = langs.map(([, v]) => Math.max(8, ((bw - gaps) * v) / total));
-    const k = (bw - gaps) / (widths.reduce((a, v) => a + v, 0) || 1);
-    let sx = 28;
-    const segs = widths.map((sw, n) => {
-      const r = `<rect x="${sx.toFixed(1)}" y="${ly + 12}" width="${(sw * k).toFixed(1)}" height="14" rx="7" fill="${colors[n % colors.length]}"/>`;
-      sx += sw * k + 4;
-      return r;
-    });
-    b.push(`<g class="grow" style="animation-delay:.4s">${segs.join("")}</g>`);
-    legend.forEach(([lx, lrow, label], n) => {
-      const ly2 = ly + 50 + lrow * 26;
-      b.push(pop(`<circle cx="${lx + 5}" cy="${ly2 - 5}" r="5" fill="${colors[n % colors.length]}"/>` + txt(lx + 15, ly2, label, 14, p.onSurfaceVariant, { weight: 500 }), 0.6 + n * 0.06, "fade"));
-    });
-  }
-  return svg(W, h, b.join(""), s.title, c.motion);
-}
-
-// Activity levels shared by the activity cards: empty, then four steps up to the primary colour.
-export function levelColors(p: Palette) {
-  const base = p.surfaceContainerHighest;
-  return [base, mix(base, p.primary, 0.4), mix(base, p.primary, 0.65), mix(base, p.primary, 0.85), p.primary];
-}
-
-export function level(count: number, peak: number) {
-  return count === 0 ? 0 : Math.min(4, 1 + Math.floor((3 * count) / Math.max(1, peak) + 0.5));
-}
-
-// The last n daily counts, padded at the start with zeros.
-export function lastDays(series: number[], n: number) {
-  const tail = series.slice(-n);
-  return [...Array(Math.max(0, n - tail.length)).fill(0), ...tail];
-}
-
-// Overview: key numbers and a strip of daily bars.
-export function overview(ctx: Ctx) {
-  const { c, d, p } = ctx;
-  const o = c.overview;
-  const h = o.showStrip ? 296 : 202;
-  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
-  b.push(sectionTitle(28, 26, o.title, "monitoring", ctx));
-  const count = Math.max(1, Math.min(4, o.tiles.length));
-  const tw = (W - 56 - 12 * (count - 1)) / count;
-  o.tiles.slice(0, 4).forEach((t, n) => b.push(statTile(ctx, t, n, 28 + n * (tw + 12), 86, tw, 88, 28)));
-  if (o.showStrip) {
-    b.push(txt(28, 204, o.caption, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.3 }));
-    const n = Math.max(7, Math.min(90, o.days || 30));
-    const days = lastDays(d.series ?? [], n);
-    const peak = Math.max(1, ...days);
-    const levels = levelColors(p);
-    const gap = n > 45 ? 2 : 4;
-    const bw = (W - 56 - gap * (n - 1)) / n;
-    const base = 272;
-    days.forEach((count, k) => {
-      const bh = count ? Math.max(8, (56 * count) / peak) : 6;
-      const x = 28 + k * (bw + gap);
-      b.push(pop(`<rect x="${x.toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${(bw / 2).toFixed(1)}" fill="${levels[level(count, peak)]}"/>`, 0.35 + k * (0.6 / n)));
-    });
-  }
-  return svg(W, h, b.join(""), o.title, c.motion);
-}
-
-// Contribution activity: totals for the last 12 calendar months (UTC, like the daily series).
-export function monthly(series: number[], months = 12, now = new Date()) {
-  const totals = new Map<string, number>();
-  const n = series.length;
-  series.forEach((count, k) => {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (n - 1 - k)));
-    const key = `${d.getUTCFullYear()}-${d.getUTCMonth()}`;
-    totals.set(key, (totals.get(key) ?? 0) + count);
-  });
-  const out: { label: string; total: number }[] = [];
-  for (let m = months - 1; m >= 0; m--) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1));
-    out.push({
-      label: d.toLocaleString("en-US", { month: "short", timeZone: "UTC" }),
-      total: totals.get(`${d.getUTCFullYear()}-${d.getUTCMonth()}`) ?? 0,
-    });
-  }
-  return out;
-}
-
-export function contrib(ctx: Ctx) {
-  const { c, d, p } = ctx;
-  const o = c.contrib;
-  const h = 332;
-  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
-  b.push(sectionTitle(28, 26, o.title, "calendar_month", ctx));
-  b.push(txt(28, 86, o.caption, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1 }));
-  const count = Math.max(3, Math.min(12, o.months || 12));
-  const months = monthly(d.series ?? [], count);
-  const peak = Math.max(1, ...months.map((m) => m.total));
-  const levels = levelColors(p);
-  const gap = 10;
-  const colW = (W - 56 - gap * (count - 1)) / count;
-  const base = 296;
-  const barW = Math.min(count <= 6 ? 56 : 34, colW - 8);
-  months.forEach(({ label, total }, n) => {
-    const bh = total ? Math.max(6, (168 * total) / peak) : 6;
-    const cx = 28 + n * (colW + gap) + colW / 2;
-    const x = cx - barW / 2;
-    const rx = Math.min(barW / 2, bh / 2).toFixed(1);
-    b.push(pop(
-      `<rect x="${x.toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="${rx}" fill="${levels[level(total, peak)]}"/>` +
-        (o.values ? txt(cx, base - bh - 8, String(total), 13, p.onSurfaceVariant, { weight: 600, anchor: "middle" }) : "") +
-        txt(cx, base + 22, label, 13, p.onSurfaceVariant, { weight: 500, anchor: "middle" }),
-      0.2 + n * 0.04,
-    ));
-  });
-  return svg(W, h, b.join(""), o.title, c.motion);
-}
-
-// Heatmap: one cell per day, Sunday at the top.
-export function heatmap(ctx: Ctx) {
-  const { c, d, p } = ctx;
-  const o = c.heatmap;
-  const b = [`<rect width="${W}" height="${0}" rx="32" fill="${p.surfaceContainerLow}"/>`];
-  b.push(sectionTitle(28, 26, o.title, "dashboard", ctx));
-  b.push(txt(28, 86, o.caption, 14, p.onSurfaceVariant, { weight: 600, cls: "fade", delay: 0.1 }));
-  const DAY = 86400000;
-  const now = new Date();
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const series = d.series ?? [];
-  const count = (t: number) => {
-    const k = series.length - 1 - Math.round((today - t) / DAY);
-    return k >= 0 && k < series.length ? series[k] : 0;
-  };
-  const cols = Math.max(4, Math.min(52, o.weeks || 52));
-  const start = today - new Date(today).getUTCDay() * DAY - (cols - 1) * 7 * DAY;
-  const gap = 4;
-  const cell = Math.min(22, (W - 56 - gap * (cols - 1)) / cols);
-  const top = 104;
-  const left = (W - (cols * (cell + gap) - gap)) / 2;
-  const cells: { x: number; y: number; n: number; today: boolean }[] = [];
-  for (let col = 0; col < cols; col++) {
-    for (let row = 0; row < 7; row++) {
-      const t = start + (col * 7 + row) * DAY;
-      if (t > today) continue;
-      cells.push({ x: left + col * (cell + gap), y: top + row * (cell + gap), n: count(t), today: t === today });
-    }
-  }
-  const peak = Math.max(1, ...cells.map((x) => x.n));
-  const levels = levelColors(p);
-  const rx = o.cell === "square" ? Math.min(3, cell / 4) : cell / 2 - 0.01;
-  cells.forEach(({ x, y, n, today: isToday }) => {
-    const ring = isToday ? ` stroke="${p.primary}" stroke-width="1.5"` : "";
-    const fill = levels[level(n, peak)];
-    if (o.cell === "dot") b.push(`<circle cx="${(x + cell / 2).toFixed(2)}" cy="${(y + cell / 2).toFixed(2)}" r="${(cell * (n ? 0.5 : 0.32)).toFixed(2)}" fill="${fill}"${ring}/>`);
-    else b.push(`<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${cell.toFixed(2)}" height="${cell.toFixed(2)}" rx="${rx.toFixed(2)}" fill="${fill}"${ring}/>`);
-  });
-  const gridBottom = top + 7 * (cell + gap) - gap;
-  const ly = gridBottom + 20;
-  const h = Math.round((o.legend ? ly + 30 : gridBottom + 30) * 10) / 10;
-  b[0] = `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`;
-  // Legend: the five levels, from none to most (no words, so it reads the same in any language)
-  if (o.legend) {
-    const lx = W - 28 - (5 * 16 - 4);
-    levels.forEach((col, n) => b.push(`<rect x="${lx + n * 16}" y="${ly}" width="12" height="12" rx="${o.cell === "square" ? 3 : 6}" fill="${col}"/>`));
-  }
-  return svg(W, h, b.join(""), o.title, c.motion);
-}
-
-// Divider: a rule across the card, optionally labelled with text and/or an icon.
-function dividerSegment(shape: DividerShape, x1: number, x2: number, y: number, p: Palette, motion: boolean, k: number) {
-  if (x2 - x1 < 1) return "";
-  if (shape === "wave") {
-    // The wave slides sideways one period at a time; the segment is clipped to its own span.
-    const length = 48;
-    const pts: string[] = [];
-    for (let x = x1; x <= x2 + length * 2; x += 4) pts.push(`${x.toFixed(1)} ${(y + 5 * Math.sin((2 * Math.PI * x) / length)).toFixed(1)}`);
-    return (
-      `<clipPath id="dv${k}"><rect x="${x1.toFixed(1)}" y="0" width="${(x2 - x1).toFixed(1)}" height="${y * 2}"/></clipPath><g clip-path="url(#dv${k})">` +
-      `<path${motion ? ' class="wave"' : ""} d="M${pts.join(" L")}" fill="none" stroke="${p.primary}" stroke-width="5" stroke-linecap="round"/></g>`
-    );
-  }
-  const soft = p.outline;
-  if (shape === "line") return `<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${y}" y2="${y}" stroke="${soft}" stroke-width="2" stroke-linecap="round"/>`;
-  if (shape === "dashed") return `<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${y}" y2="${y}" stroke="${soft}" stroke-width="3" stroke-dasharray="12 10"/>`;
-  if (shape === "dotted") return `<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${y}" y2="${y}" stroke="${soft}" stroke-width="5" stroke-linecap="round" stroke-dasharray="0.1 11"/>`;
-  // Zigzag: a point every half period, sliding one period at a time like the wave.
-  const half = 8;
-  const pts: string[] = [];
-  for (let n = 0, x = x1; x <= x2 + half * 4; n++, x += half) pts.push(`${x.toFixed(1)} ${y + (n % 2 ? 5 : -5)}`);
   return (
-    `<clipPath id="dv${k}"><rect x="${x1.toFixed(1)}" y="0" width="${(x2 - x1).toFixed(1)}" height="${y * 2}"/></clipPath><g clip-path="url(#dv${k})">` +
-    `<path${motion ? ' class="zig"' : ""} d="M${pts.join(" L")}" fill="none" stroke="${p.primary}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>`
+    `<g class="up" style="animation-delay:${(0.1 + n * 0.08).toFixed(2)}s">` +
+    `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="24" fill="${p.surfaceContainerHigh}"/>` +
+    `<path d="${shape(meta.shape, x + 34, mid, 18)}" fill="${p.primaryContainer}"/>` +
+    icon(i, tileIcon(t), x + 24, mid - 10, 20, p.onPrimaryContainer) +
+    lines(values, x + 62, mid + Math.min(12, vs * 0.4), vs * 1.15, vs, p.onSurface, { weight: 700 }) +
+    lines(labels, x + 20, y + 78 + (values.length - 1) * vs * 1.15, 18, ls, p.onSurfaceVariant, { weight: 500 }) +
+    "</g>"
   );
 }
 
-export function divider({ c, p, i }: Ctx, dv: Divider) {
-  const labelled = !!(dv.icon || dv.text);
-  const h = dv.shape === "wave" && !labelled ? 28 : 40;
-  const mid = h / 2;
-  const iconW = dv.icon ? 24 : 0;
-  const textW = dv.text ? textWidth(dv.text, 15, 600) : 0;
-  const lw = iconW + (iconW && textW ? 8 : 0) + textW;
-  const gap = 14;
-  const segs: [number, number][] = [];
-  let start = 0;
-  if (!lw) segs.push([0, W]);
-  else if (dv.align === "left") {
-    start = 28;
-    segs.push([start + lw + gap, W]);
-  } else if (dv.align === "right") {
-    start = W - 28 - lw;
-    segs.push([0, start - gap]);
-  } else {
-    start = (W - lw) / 2;
-    segs.push([0, start - gap], [start + lw + gap, W]);
+// Divider: a rule across the card, optionally with a label in the middle or at either end.
+// Every end of the rule fades out, at the edges of the card and beside the label alike.
+const RULE = 48;
+
+function dividerRule(kind: DividerShape, x1: number, x2: number, y: number, p: Palette, motion: boolean, k: number) {
+  const span = x2 - x1;
+  if (span < 1) return "";
+  const id = `dv${k}`;
+  const fade = Math.min(0.5, 110 / span);
+  const stop = (at: number, on: boolean) => `<stop offset="${at.toFixed(3)}" stop-color="#fff" stop-opacity="${on ? 1 : 0}"/>`;
+  const box = `x="${x1.toFixed(1)}" y="0" width="${span.toFixed(1)}" height="${RULE}"`;
+  const masked = (body: string) =>
+    `<linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="0" y2="0">${stop(0, false)}${stop(fade, true)}${stop(1 - fade, true)}${stop(1, false)}</linearGradient>` +
+    `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="url(#${id}g)"/></mask><g mask="url(#${id})">${body}</g>`;
+  const run = (cls: string) => (motion ? ` class="${cls}"` : "");
+  const line = (color: string, width: number, extra = "") => `<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"${extra}/>`;
+
+  if (kind === "wave") {
+    // The wave slides sideways one period at a time.
+    const pts: string[] = [];
+    for (let x = x1; x <= x2 + 96; x += 4) pts.push(`${x.toFixed(1)} ${(y + 6 * Math.sin((2 * Math.PI * x) / 48)).toFixed(1)}`);
+    return masked(`<path${run("wave")} d="M${pts.join(" L")}" fill="none" stroke="${p.primary}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`);
   }
-  let body = segs.map(([a, z], k) => dividerSegment(dv.shape, a, z, mid, p, c.motion, k)).join("");
-  if (lw) {
-    if (iconW) body += icon(i, dv.icon, start, mid - 12, 24, p.primary);
-    if (textW) body += txt(start + iconW + (iconW && textW ? 8 : 0), mid + 5, dv.text, 15, p.onSurfaceVariant, { weight: 600 });
+  if (kind === "zigzag") {
+    const pts: string[] = [];
+    for (let n = 0, x = x1; x <= x2 + 64; n++, x += 12) pts.push(`${x.toFixed(1)} ${y + (n % 2 ? 6 : -6)}`);
+    return masked(`<path${run("zag")} d="M${pts.join(" L")}" fill="none" stroke="${p.primary}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`);
   }
-  return svg(W, h, body, dv.text || "divider", c.motion);
+  if (kind === "line") {
+    // A quiet track with a bright stretch travelling along it.
+    const glow = motion ? `<rect class="glide" style="--far:${(span + 160).toFixed(0)}px" x="${(x1 - 160).toFixed(1)}" y="${y - 2}" width="160" height="4" rx="2" fill="${p.primary}"/>` : "";
+    return masked(line(p.outlineVariant, 4) + glow);
+  }
+  if (kind === "fade") return masked(line(p.primary, 2));
+  if (kind === "dashed") {
+    // Long and short pills in turn, sliding along.
+    const out: string[] = [];
+    for (let x = x1 - 72; x < x2 + 72; x += 72) out.push(`<rect x="${x.toFixed(1)}" y="${y - 4}" width="36" height="8" rx="4" fill="${p.primary}"/><rect x="${(x + 48).toFixed(1)}" y="${y - 4}" width="8" height="8" rx="4" fill="${p.tertiary}"/>`);
+    return masked(`<g${run("slide")}>${out.join("")}</g>`);
+  }
+  // Dots, or small shapes, that swell one after another.
+  const small = kind === "dotted";
+  const step = small ? 22 : 44;
+  const count = Math.max(1, Math.floor((span - 12) / step));
+  const from = x1 + (span - (count - 1) * step) / 2;
+  const tones = [p.primary, p.tertiary, p.secondary];
+  const out: string[] = [];
+  for (let n = 0; n < count; n++) {
+    const x = from + n * step;
+    const body = small ? `<circle cx="${x.toFixed(1)}" cy="${y}" r="4" fill="${p.primary}"/>` : turning(CARD_SHAPES[n % CARD_SHAPES.length], x, y, 11, motion ? (n % 2 ? "spin-r" : "spin") : "", tones[n % 3]);
+    out.push(motion ? `<g class="swell" style="animation-delay:${(n * (small ? 0.09 : 0.16) - 8).toFixed(2)}s">${body}</g>` : body);
+  }
+  return masked(out.join(""));
 }
 
-// Streak
-export function streak(ctx: Ctx) {
-  const { c, p, i } = ctx;
-  const s = c.streak;
-  const h = 214;
-  const b = [`<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`];
-  b.push(sectionTitle(28, 26, s.title, "local_fire_department", ctx));
-  const count = Math.max(1, Math.min(3, s.tiles.length));
-  const tw = (W - 56 - 12 * (count - 1)) / count;
-  s.tiles.slice(0, 3).forEach((t, n) => {
-    const meta = TILE_META[t.kind];
-    const tx = 28 + n * (tw + 12);
-    const ty = 86;
-    b.push(`<g class="up" style="animation-delay:${(0.1 + n * 0.1).toFixed(2)}s">`);
-    b.push(`<rect x="${tx.toFixed(1)}" y="${ty}" width="${tw.toFixed(1)}" height="100" rx="26" fill="${n ? p.surfaceContainerHigh : p.primaryContainer}"/>`);
-    b.push(pop(`<path class="${n % 2 ? "spin-r" : "spin"}" d="${shape(meta.shape, tx + 52, ty + 50, 30)}" fill="${n ? p.secondaryContainer : p.primary}"/>`, 0.2 + n * 0.1));
-    b.push(icon(i, tileIcon(t), tx + 38, ty + 36, 28, n ? p.onSecondaryContainer : p.onPrimary));
-    const num = tileValue(t, ctx.d);
-    const unit = t.kind === "streak" || t.kind === "longest" ? s.days : "";
-    const fg = n ? p.onSurface : p.onPrimaryContainer;
-    const room = tw - 120 - (unit ? textWidth(unit, 16, 600) + 8 : 0);
-    const size = Math.min(40, Math.max(16, room / Math.max(1, textWidth(num, 1, 700))));
-    b.push(txt(tx + 100, ty + 56, num, size, fg, { weight: 700 }));
-    if (unit) b.push(txt(tx + 108 + textWidth(num, size, 700), ty + 56, unit, 16, fg, { weight: 600 }));
-    b.push(txt(tx + 100, ty + 80, fit(t.label, 15, tw - 120, 500), 15, n ? p.onSurfaceVariant : p.onPrimaryContainer, { weight: 500 }));
-    b.push("</g>");
-  });
-  return svg(W, h, b.join(""), s.title, c.motion);
+const DIVIDER_CSS =
+  ".zag{animation:zag 1.2s linear infinite}.slide{animation:slide 3.6s linear infinite}.glide{animation:glide 5s cubic-bezier(.4,0,.4,1) infinite}" +
+  ".swell{transform-box:fill-box;transform-origin:center;animation:swell 2.6s ease-in-out infinite}" +
+  "@keyframes zag{to{transform:translateX(-24px)}}@keyframes slide{to{transform:translateX(-72px)}}@keyframes glide{to{transform:translateX(var(--far))}}" +
+  "@keyframes swell{0%,60%,100%{transform:scale(.7);opacity:.55}30%{transform:scale(1.15);opacity:1}}";
+
+// The words of a divider: how wide and tall they are, and how to draw them with their middle at 0,0.
+function dividerLabel({ p, i }: Ctx, dv: Divider, motion: boolean): { w: number; h: number; body: string } | null {
+  const text = dv.text.trim();
+  const look = dv.look ?? "pill";
+  if (!text) {
+    if (!dv.icon) return null;
+    const [bg, fg] = look === "solid" ? [p.primary, p.onPrimary] : [p.primaryContainer, p.onPrimaryContainer];
+    if (look === "plain") return { w: 30, h: 30, body: icon(i, dv.icon, -13, -13, 26, p.primary) };
+    if (look === "outline") return { w: 42, h: 42, body: `<circle r="20" fill="none" stroke="${p.outline}" stroke-width="1.5"/>${icon(i, dv.icon, -11, -11, 22, p.primary)}` };
+    const r = look === "large" || look === "badge" ? 24 : 20;
+    return { w: r * 2, h: r * 2, body: turning("cookie", 0, 0, r, motion ? "spin" : "", bg) + icon(i, dv.icon, -r * 0.55, -r * 0.55, r * 1.1, fg) };
+  }
+  const size = look === "large" ? 26 : look === "badge" ? 18 : 15;
+  const weight = look === "large" ? 700 : look === "badge" ? 650 : 600;
+  const lh = Math.round(size * 1.28);
+  const rows = wrap(text, size, W * 0.62, weight);
+  const tw = Math.max(...rows.map((r) => textWidth(r, size, weight)));
+  const words = (x: number, fill: string) => lines(rows, x, -((rows.length - 1) * lh) / 2 + size * 0.35, lh, size, fill, { weight });
+  const tall = rows.length * lh;
+  if (look === "plain" || look === "large") {
+    const is = look === "large" ? 28 : 20;
+    const lead = dv.icon ? is + (look === "large" ? 12 : 8) : 0;
+    const w = lead + tw;
+    return { w, h: Math.max(tall, is), body: (dv.icon ? icon(i, dv.icon, -w / 2, -is / 2, is, p.primary) : "") + words(-w / 2 + lead, look === "large" ? p.onSurface : p.onSurfaceVariant) };
+  }
+  if (look === "badge") {
+    // A turning shape with the words beside it.
+    const w = 56 + tw;
+    return { w, h: Math.max(44, tall), body: turning("cookie", -w / 2 + 22, 0, 22, motion ? "spin" : "", p.primaryContainer) + icon(i, dv.icon || "star", -w / 2 + 10, -12, 24, p.onPrimaryContainer) + words(-w / 2 + 56, p.onSurface) };
+  }
+  const w = tw + (dv.icon ? 64 : 36);
+  const h = Math.max(40, tall + 20);
+  const left = -w / 2;
+  const [bg, fg, dot, mark] = look === "solid" ? [p.primary, p.onPrimary, p.onPrimary, p.primary] : look === "outline" ? ["none", p.onSurface, p.secondaryContainer, p.onSecondaryContainer] : [p.secondaryContainer, p.onSecondaryContainer, p.primary, p.onPrimary];
+  return {
+    w, h,
+    body:
+      `<rect x="${(left + 0.75).toFixed(1)}" y="${-h / 2 + 0.75}" width="${(w - 1.5).toFixed(1)}" height="${h - 1.5}" rx="20" fill="${bg}"${look === "outline" ? ` stroke="${p.outline}" stroke-width="1.5"` : ""}/>` +
+      (dv.icon ? `<circle cx="${(left + 20).toFixed(1)}" cy="0" r="15" fill="${dot}"/>${icon(i, dv.icon, left + 11, -9, 18, mark)}` : "") +
+      words(left + (dv.icon ? 46 : 18), fg),
+  };
+}
+
+export function divider(ctx: Ctx, dv: Divider) {
+  const { c, p } = ctx;
+  const label = dividerLabel(ctx, dv, c.motion);
+  const h = Math.max(RULE, Math.ceil((label?.h ?? 0) + 8));
+  const mid = h / 2;
+  const gap = 12;
+  const lw = label?.w ?? 0;
+  const at = dv.align === "left" ? 0 : dv.align === "right" ? W - lw : (W - lw) / 2;
+  const segs: [number, number][] = label ? [[0, at - gap], [at + lw + gap, W]] : [[0, W]];
+  const rules = segs.map(([a, z], k) => dividerRule(dv.shape, a, z, RULE / 2, p, c.motion, k)).join("");
+  const body = `<g transform="translate(0 ${mid - RULE / 2})">${rules}</g>` + (label ? `<g transform="translate(${(at + lw / 2).toFixed(1)} ${mid})">${pop(label.body, 0.05)}</g>` : "");
+  return svg(W, h, body, dv.text.trim() || "divider", c.motion, DIVIDER_CSS);
 }
 
 // Socials
@@ -668,8 +364,7 @@ interface Piece {
   title: string;
 }
 
-function socialPiece({ c, p, i }: Ctx, item: Social, n: number): Piece {
-  const st = c.socials;
+function socialPiece({ p, i }: Ctx, st: Config["socials"], item: Social, n: number): Piece {
   const col = socialColors(p, i, item, st.fill);
   const stroke = col.stroke ? ` stroke="${col.stroke}" stroke-width="1.5"` : "";
   const delay = n * 0.06;
@@ -694,14 +389,15 @@ function socialPiece({ c, p, i }: Ctx, item: Social, n: number): Piece {
 }
 
 function buttonPiece({ p, i }: Ctx, btn: LinkButton, n: number): Piece {
-  const h = 56;
   const size = 17;
   const iw = btn.icon ? 32 : 0;
-  const w = 56 + iw + textWidth(btn.label, size, 600);
+  const label = wrap(btn.label, size, 640, 600);
+  const h = 56 + (label.length - 1) * 22;
+  const w = 56 + iw + Math.max(...label.map((l) => textWidth(l, size, 600)));
   const [bg, fg] = btn.style === "filled" ? [p.primary, p.onPrimary] : [p.secondaryContainer, p.onSecondaryContainer];
   let body = `<rect width="${w.toFixed(1)}" height="${h}" rx="28" fill="${bg}"/>`;
   if (btn.icon) body += icon(i, btn.icon, 28, (h - 22) / 2, 22, fg);
-  body += txt(28 + iw, h / 2 + 6, btn.label, size, fg, { weight: 600 });
+  body += lines(label, 28 + iw, h / 2 + 6 - (label.length - 1) * 11, 22, size, fg, { weight: 600 });
   return { body: pop(body, n * 0.08), w, h, title: btn.label };
 }
 
@@ -733,14 +429,12 @@ function row(ctx: Ctx, prefix: string, pieces: Piece[], card: boolean) {
   return files;
 }
 
-export function socials(ctx: Ctx) {
-  const c = ctx.c;
-  return row(ctx, "social", c.socials.items.map((s, n) => socialPiece(ctx, s, n)), !!c.socials.card);
+export function socials(ctx: Ctx, st: Config["socials"], prefix = "social") {
+  return row(ctx, prefix, st.items.map((s, n) => socialPiece(ctx, st, s, n)), !!st.card);
 }
 
-export function buttons(ctx: Ctx) {
-  const c = ctx.c;
-  return row(ctx, "button", c.buttons.items.map((b, n) => buttonPiece(ctx, b, n)), !!c.buttons.card);
+export function buttons(ctx: Ctx, bd: Config["buttons"], prefix = "button") {
+  return row(ctx, prefix, bd.items.map((b, n) => buttonPiece(ctx, b, n)), !!bd.card);
 }
 
 export function credit({ p }: Ctx) {

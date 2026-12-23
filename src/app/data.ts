@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import core from "../render/core-icons.json";
-import { fetchRepo, outputPath, pickIcons, readme, render, repoData, RepoError, savedConfig, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo, type RepoFacts } from "../render";
+import { fetchRepo, githubKey, outputPath, pickIcons, readme, render, repoData, RepoError, repoFrom, savedConfig, shotPaths, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo, type RepoFacts } from "../render";
 
 // Icons
 export const store: Icons = structuredClone(core) as Icons;
@@ -90,6 +90,18 @@ export const DEMO_REPO: Data = {
   all: [],
   repo: { forks: 8, issues: 3, license: "MIT", release: { tag: "v1.4.0", date: "2026-11-02T09:00:00Z" }, ci: { state: "passing" }, topics: ["pixel-art", "editor", "design"], watchers: 12, size: 2350, language: "TypeScript", updated: "2026-11-20T10:00:00Z" },
 };
+
+export const DEMO_TODO = `# TODO
+
+## Next
+- [x] Layers and blend modes
+- [ ] Animation timeline
+- [ ] Export to sprite sheets
+
+## Later
+- [ ] Shared palettes
+- [ ] Plugins
+`;
 
 // GitHub
 export class LoadError extends Error {
@@ -230,20 +242,23 @@ function saveRepo(key: string, v: LoadedRepo) {
 
 const REPO_ERRORS = { badInput: "badRepo", notFound: "notFoundRepo", limit: "limit", failed: "failedRepo" } as const;
 
-export function loadRepo(input: string, force = false): Promise<LoadedRepo> {
+// A token unlocks private repositories. It is never written into the cache: the cache key only marks
+// whether the fetch was authenticated, so a public answer is never served to an authenticated load and
+// the other way around.
+export function loadRepo(input: string, force = false, token = ""): Promise<LoadedRepo> {
   const key = input.trim().toLowerCase();
-  const hit = savedRepo(key);
+  const ck = token ? `${key}#auth` : key;
+  const hit = savedRepo(ck);
   if (!force && hit && Date.now() - hit.t < FRESH) return Promise.resolve(hit.v);
-  if (!repoCache.has(key) || force) {
-    const p = fetchRepo(input).then(
+  if (!repoCache.has(ck) || force) {
+    const p = fetchRepo(input, token || undefined).then(
       async (facts) => {
         const v: LoadedRepo = { data: repoData(facts), avatar: facts.avatarUrl ? await toDataUrl(facts.avatarUrl) : null, facts };
-        saveRepo(key, v);
-        saveRepo(`${facts.owner}/${facts.name}`.toLowerCase(), v);
+        saveRepo(ck, v);
         return v;
       },
       (e) => {
-        repoCache.delete(key);
+        repoCache.delete(ck);
         if (e instanceof RepoError) {
           if (e.code === "limit" && hit) return { ...hit.v, stale: true };
           const err = new LoadError(REPO_ERRORS[e.code]);
@@ -253,9 +268,64 @@ export function loadRepo(input: string, force = false): Promise<LoadedRepo> {
         throw e;
       },
     );
-    repoCache.set(key, p);
+    repoCache.set(ck, p);
   }
-  return repoCache.get(key)!;
+  return repoCache.get(ck)!;
+}
+
+// Gallery shots that name a repository path. The browser fetches them (with the token for private
+// repositories), shrinks them and turns them into data URLs for the preview; the setup keeps the paths.
+// The CLI and CI do the same from a checkout.
+const SHOT_MAX = 3_000_000;
+
+function toData(blob: Blob): Promise<string> {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result));
+    fr.onerror = () => rej(fr.error);
+    fr.readAsDataURL(blob);
+  });
+}
+
+async function shrinkShot(blob: Blob): Promise<string | null> {
+  // A small GIF is kept as it is, so it keeps moving.
+  if (blob.type === "image/gif" && blob.size <= 1_500_000) return toData(blob);
+  if (blob.size > SHOT_MAX) return null;
+  try {
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, 960 / (bmp.width || 960));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round((bmp.width || 960) * scale));
+    canvas.height = Math.max(1, Math.round((bmp.height || 600) * scale));
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.8);
+  } catch {
+    return toData(blob);
+  }
+}
+
+// A text file of the repository as it is now; null when there is none.
+export async function fetchText(f: { owner: string; name: string; branch: string }, path: string, token = ""): Promise<string | null> {
+  const full = `${encodeURIComponent(f.owner)}/${encodeURIComponent(f.name)}/${encodeURIComponent(f.branch)}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const r = await fetch(`https://raw.githubusercontent.com/${full}`, { cache: "no-cache", ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) });
+  return r.ok ? r.text() : null;
+}
+
+export async function fetchShotImages(c: Config, f: { owner: string; name: string; branch: string }, token = ""): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  await Promise.all(
+    shotPaths(c).map(async (path) => {
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const r = await fetch(`https://raw.githubusercontent.com/${encodeURIComponent(f.owner)}/${encodeURIComponent(f.name)}/${encodeURIComponent(f.branch)}/${path}`, { headers });
+        if (!r.ok) return;
+        const image = await shrinkShot(await r.blob());
+        if (image) out[path] = image;
+      } catch {}
+    }),
+  );
+  return out;
 }
 
 // The README a profile already has. Read from raw.githubusercontent.com, so it does not count against the API limit.
@@ -332,6 +402,54 @@ async function fetchProfile(login: string): Promise<Loaded> {
   return { data, avatar, name: user.name || null, kind: org ? "org" : "user", exact: !!exact };
 }
 
+// GitHub repositories known by address, and the public ones of an account. Both are kept for a while, because
+// GitHub answers only so many questions an hour.
+const LINKED = "ep:linked";
+type Kept = Record<string, { t: number; v: Repo }>;
+const kept = (): Kept => {
+  try {
+    return JSON.parse(localStorage.getItem(LINKED) ?? "{}") as Kept;
+  } catch {
+    return {};
+  }
+};
+const keep = (list: [string, Repo][]) => {
+  try {
+    const all = Object.entries({ ...kept(), ...Object.fromEntries(list.map(([k, v]) => [k, { t: Date.now(), v }])) });
+    localStorage.setItem(LINKED, JSON.stringify(Object.fromEntries(all.sort((a, b) => b[1].t - a[1].t).slice(0, 60))));
+  } catch {}
+};
+
+export async function fetchLinked(keys: string[]): Promise<Record<string, Repo>> {
+  const old = kept();
+  const found = await Promise.all(keys.map(async (k): Promise<[string, Repo | undefined]> => {
+    if (old[k] && Date.now() - old[k].t < FRESH) return [k, old[k].v];
+    const v = await api(`repos/${k}`).then(repoFrom).catch(() => undefined);
+    if (v) keep([[k, v]]);
+    return [k, v ?? old[k]?.v];
+  }));
+  return Object.fromEntries(found.filter((x): x is [string, Repo] => !!x[1]));
+}
+
+export const keepLinked = (repo: Repo) => {
+  const key = githubKey(repo.url);
+  if (key) keep([[key, repo]]);
+};
+
+const owners = new Map<string, Promise<Repo[]>>();
+
+export function ownerRepos(owner: string): Promise<Repo[]> {
+  const key = owner.toLowerCase();
+  let hit = owners.get(key);
+  if (!hit) {
+    hit = api(`users/${key}/repos?per_page=100&sort=pushed`).then((list: Parameters<typeof repoFrom>[0][]) => list.map(repoFrom).sort((a, b) => b.stars - a.stars));
+    owners.set(key, hit);
+    // An account that is not there stays an answer; anything else may go better next time.
+    hit.catch((e) => !(e instanceof LoadError && e.message === "notFound") && owners.delete(key));
+  }
+  return hit;
+}
+
 async function actionData(login: string, org: boolean): Promise<Partial<Data> | null> {
   try {
     const name = encodeURIComponent(login);
@@ -346,6 +464,50 @@ async function actionData(login: string, org: boolean): Promise<Partial<Data> | 
 }
 
 // GitHub Actions
+// The commit step all workflows share. It pushes with the deploy key when the repository has one, and as
+// github-actions[bot] otherwise. Where the rules of the branch refuse both, it opens a pull request, or brings the
+// one that is still open up to date. Only a push with a key would start other workflows, so only that skips them.
+const commitStep = (paths: string, message: string, when = "") => `      - name: Commit
+${when ? `        if: ${when}\n` : ""}        env:
+          DEPLOY_KEY: \${{ secrets.README_DEPLOY_KEY }}
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          BRANCH: \${{ github.ref_name }}
+          MESSAGE: ${message}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A ${paths}
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          REMOTE=origin
+          SKIP=""
+          if [ -n "$DEPLOY_KEY" ]; then
+            install -m 700 -d ~/.ssh
+            (umask 077; printf '%s\\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/readme_key")
+            curl -fsSL https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' >> ~/.ssh/known_hosts
+            export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/readme_key -o IdentitiesOnly=yes"
+            REMOTE="git@github.com:$GITHUB_REPOSITORY.git"
+            SKIP=" [skip ci]"
+          fi
+          git commit -m "$MESSAGE$SKIP"
+          if git push "$REMOTE" "HEAD:refs/heads/$BRANCH"; then exit 0; fi
+          # Somebody else may have pushed in the meantime.
+          if git pull --rebase origin "$BRANCH" && git push "$REMOTE" "HEAD:refs/heads/$BRANCH"; then exit 0; fi
+          git rebase --abort 2>/dev/null || true
+          echo "The rules of $BRANCH do not allow this push, so the update goes into a pull request."
+          git commit --amend -m "$MESSAGE"
+          UPDATE=expressive-readme/update
+          git push --force origin "HEAD:refs/heads/$UPDATE"
+          if [ -n "$(gh pr list --head "$UPDATE" --base "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            echo "The open pull request is up to date."
+          elif ! gh pr create --head "$UPDATE" --base "$BRANCH" --title "$MESSAGE" --body "New figures for the README. This pull request is kept up to date until it is merged."; then
+            echo "::error title=README not updated::The rules of $BRANCH block the push and workflows may not open pull requests. Turn on 'Allow GitHub Actions to create and approve pull requests' under Settings, Actions, General, or install again from the site and choose a deploy key."
+            exit 1
+          fi
+`;
+
 const WORKFLOW = `name: Update profile
 
 on:
@@ -361,6 +523,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update:
@@ -380,19 +543,7 @@ jobs:
           else
             node action/render.mjs
           fi
-      - name: Commit
-        if: \${{ hashFiles('profile.json') != '' }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A assets README.md .profile
-          if ! git diff --cached --quiet; then
-            git commit -m "Update profile stats"
-            git push
-          else
-            echo "No changes to commit."
-          fi
-`;
+${commitStep("assets README.md .profile", "Update profile stats", "${{ hashFiles('profile.json') != '' }}")}`;
 
 // Same daily refresh for <org>/.github. The renderer lives at the repository root and works inside profile/.
 const WORKFLOW_ORG = `name: Update profile
@@ -410,6 +561,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update:
@@ -424,19 +576,7 @@ jobs:
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
         run: node .profile/render.mjs
-      - name: Commit
-        if: \${{ hashFiles('profile/profile.json') != '' }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A profile
-          if ! git diff --cached --quiet; then
-            git commit -m "Update profile stats"
-            git push
-          else
-            echo "No changes to commit."
-          fi
-`;
+${commitStep("profile", "Update profile stats", "${{ hashFiles('profile/profile.json') != '' }}")}`;
 
 // A repository README refreshes its figures the same way. Everything it generates sits in .readme/, apart from README.md.
 // The workflow also updates the local renderer from upstream so fixes propagate automatically.
@@ -452,9 +592,14 @@ on:
       - .readme/readme.json
       - .readme/icons.json
       - .github/workflows/update-readme.yml
+      - "**/TODO*"
+      - "**/ROADMAP*"
+      - "**/todo*"
+      - "**/roadmap*"
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update:
@@ -471,26 +616,17 @@ jobs:
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
         run: node .readme/render.mjs
-      - name: Commit
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A README.md .readme
-          if ! git diff --cached --quiet; then
-            git commit -m "Update README stats"
-            git push
-          else
-            echo "No changes to commit."
-          fi
-`;
+${commitStep("README.md .readme", "Update README stats")}`;
 
 // Organization profiles: <org>/.github, with the generated files under profile/.
 export function repoFiles(c: Config, d: Data, avatar: string | null) {
-  const svgs = render(c, d, store, avatar);
+  const svgs = render(c, d, store, avatar, undefined, true);
   const files: Record<string, string> = {};
   for (const [path, svg] of Object.entries(svgs)) files[outputPath(c, path)] = svg;
   files["README.md"] = readme(c, d, svgs);
-  files[".readme/readme.json"] = JSON.stringify(c, null, 2) + "\n";
+  // A card list is the v2 setup format.
+  const out = c.cards ? { ...c, version: 2 as const } : c;
+  files[".readme/readme.json"] = JSON.stringify(out, null, 2) + "\n";
   files[".readme/icons.json"] = JSON.stringify(pickIcons(store, usedIcons(c, d)));
   if (!rendererText) throw new Error("Renderer not loaded");
   files[".readme/render.mjs"] = rendererText;
@@ -502,7 +638,7 @@ export function profileFiles(c: Config, d: Data, avatar: string | null) {
   if (c.mode === "repo") return repoFiles(c, d, avatar);
   const org = c.kind === "org";
   const at = (path: string) => (org ? `profile/${path}` : path);
-  const svgs = render(c, d, store, avatar);
+  const svgs = render(c, d, store, avatar, undefined, true);
   const files: Record<string, string> = {};
   for (const [path, svg] of Object.entries(svgs)) files[at(path)] = svg;
   files[at("README.md")] = readme(c, d, svgs);

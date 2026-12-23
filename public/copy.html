@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Copy</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #fff8f8; --box: #f5e4e8; --text: #22191c; --main: #8d4a60; --on-main: #fff; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #191113; --box: #31282a; --text: #efdfe2; --main: #ffb0c9; --on-main: #541d32; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 20px; padding: 24px; background: var(--bg); color: var(--text); font: 500 16px/1.5 system-ui, sans-serif; }
+      h1 { margin: 0; font-size: 28px; text-align: center; }
+      pre { max-width: min(720px, calc(100vw - 48px)); max-height: 50vh; margin: 0; padding: 20px 24px; overflow: auto; border-radius: 24px; background: var(--box); font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+      .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+      button { height: 52px; padding: 0 28px; border: 0; border-radius: 26px; background: var(--main); color: var(--on-main); font: inherit; font-weight: 650; cursor: pointer; }
+      button.quiet { background: var(--box); color: var(--text); }
+      button:focus-visible { outline: 3px solid var(--main); outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title" role="status">Copy</h1>
+    <pre id="text"></pre>
+    <div class="actions">
+      <button id="copy" type="button">Copy</button>
+      <button id="back" class="quiet" type="button">Go back</button>
+    </div>
+    <script>
+      // A README cannot run code, so its copy buttons lead here. The text comes after the # and is only
+      // shown and copied: it is never sent anywhere or run.
+      const ru = (navigator.language || "").startsWith("ru");
+      const words = ru ? { copy: "Скопировать", back: "Назад", done: "Скопировано", ask: "Нажмите, чтобы скопировать", none: "Нечего копировать" } : { copy: "Copy", back: "Go back", done: "Copied", ask: "Press to copy", none: "Nothing to copy" };
+      const at = (id) => document.getElementById(id);
+      let text = "";
+      try { text = decodeURIComponent(location.hash.slice(1)); } catch {}
+      document.documentElement.lang = ru ? "ru" : "en";
+      at("copy").textContent = words.copy;
+      at("back").textContent = words.back;
+      at("text").textContent = text;
+      at("title").textContent = text ? words.ask : words.none;
+      if (!text) { at("text").remove(); at("copy").remove(); }
+      const back = () => (history.length > 1 ? history.back() : window.close());
+      const old = () => {
+        const range = document.createRange();
+        range.selectNodeContents(at("text"));
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        return document.execCommand("copy");
+      };
+      const copy = async () => {
+        let ok = false;
+        try { await navigator.clipboard.writeText(text); ok = true; } catch { ok = old(); }
+        if (!ok) return;
+        at("title").textContent = words.done;
+        setTimeout(back, 650);
+      };
+      at("back").onclick = back;
+      at("copy").onclick = copy;
+      if (text) {
+        at("copy").focus();
+        // Chromium copies right away; other browsers wait for a press.
+        navigator.clipboard?.writeText(text).then(() => { at("title").textContent = words.done; setTimeout(back, 650); }, () => {});
+      }
+    </script>
+  </body>
+</html>

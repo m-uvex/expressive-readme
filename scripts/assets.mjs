@@ -45,15 +45,17 @@ const coreSymbols = [
   "fork_right", "commit", "group", "merge", "book_2", "terminal", "sports_esports", "widgets",
   "palette", "bolt", "arrow_outward", "favorite", "schedule", "download", "person", "location_on",
   "calendar_month", "deployed_code", "school", "work", "mail", "rocket_launch", "brush", "public",
+  "notes", "priority_high", "warning", "error", "terminal", "link", "history", "schedule", "mobile", "search", "psychology",
+  "lock", "lock_open", "shuffle", "restart_alt",
   "pets", "coffee", "headphones", "photo_camera", "add", "link", "cloud", "database",
-  "translate", "home", "lightbulb", "verified", "psychology", "dark_mode", "light_mode", "drag_indicator", "edit", "visibility_off", "visibility", "close", "delete", "search", "check", "restart_alt", "image", "open_in_new", "upload", "keyboard_arrow_down", "chevron_right", "shuffle", "arrow_back", "contrast", "local_fire_department", "trophy", "share", "content_copy", "wallpaper", "dashboard", "add_photo_alternate", "arrow_forward", "edit_square", "auto_awesome_mosaic", "info", "format_paint", "account_circle", "shapes", "interests", "animation", "folder_open", "progress_activity",
+  "translate", "home", "lightbulb", "verified", "psychology", "dark_mode", "light_mode", "drag_indicator", "edit", "visibility_off", "visibility", "close", "delete", "search", "check", "restart_alt", "image", "open_in_new", "upload", "keyboard_arrow_down", "chevron_right", "shuffle", "arrow_back", "contrast", "local_fire_department", "trophy", "share", "content_copy", "wallpaper", "dashboard", "add_photo_alternate", "arrow_forward", "edit_square", "auto_awesome_mosaic", "info", "format_paint", "account_circle", "shapes", "interests", "animation", "horizontal_rule", "calendar_month", "data_object", "layers", "library_add", "splitscreen_right", "width_full", "tune", "arrow_upward", "arrow_downward", "checklist", "format_quote", "table_chart", "trending_up", "photo_library", "keyboard", "account_tree", "description", "view_column", "code_blocks", "sell", "gavel", "handshake", "undo", "bug_report", "fork_right", "article", "timeline", "view_agenda", "view_carousel", "grid_view", "donut_large", "track_changes", "key", "bubble_chart", "bar_chart", "splitscreen", "format_list_numbered", "label", "pin", "format_size", "mobile", "crop_landscape", "campaign", "touch_app", "photo_camera", "check_circle", "cancel", "sync", "folder", "folder_open", "progress_activity",
 ];
 const coreBrands = [
   "rust", "dotnet", "python", "typescript", "javascript", "nextdotjs", "openjdk", "hyprland",
   "archlinux", "discord", "git", "gitlab", "githubactions", "react", "nodedotjs", "tauri", "electron", "github",
   "telegram", "vuedotjs", "svelte", "tailwindcss", "figma", "docker", "linux", "go", "kotlin",
   "swift", "cplusplus", "html5", "css", "vite", "postgresql", "android", "flutter", "dart", "php",
-  "x", "youtube", "twitch", "spotify", "vercel", "supabase", "unity", "godotengine", "blender", "instagram", "tiktok", "vk", "bluesky", "mastodon", "reddit", "steam", "boosty", "patreon", "kofi", "buymeacoffee", "devdotto", "medium", "habr", "leetcode", "codepen", "dribbble", "behance", "threads", "pinterest", "whatsapp", "signal", "gmail", "protonmail", "linktree", "itchdotio", "artstation", "soundcloud", "yandexcloud",
+  "x", "youtube", "twitch", "spotify", "vercel", "supabase", "unity", "godotengine", "blender", "instagram", "tiktok", "vk", "bluesky", "mastodon", "reddit", "steam", "boosty", "patreon", "kofi", "buymeacoffee", "devdotto", "medium", "habr", "leetcode", "dribbble", "behance", "threads", "pinterest", "whatsapp", "signal", "gmail", "protonmail", "linktree", "itchdotio", "artstation", "soundcloud", "yandexcloud",
 ];
 const core = { symbol: {}, brand: {} };
 for (const n of coreSymbols) {
