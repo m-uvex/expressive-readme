@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { shape } from "../render/kit";
+import { readmeText, resolveConfig, varsOf } from "../render";
 import type { Align, Config, Data, Divider, DividerLook, DividerShape, GalleryData, Mode, SchemeName, Shot, TilesData, TreeData } from "../render";
 import { DECOR_PRESETS, decorPreset, MOVING, TILE_META, type Tile, type TileKind, type Todos } from "../render";
 import { CardInspector } from "./forms";
@@ -9,7 +10,7 @@ import { activePreset, applyPreset, presetsFor } from "./presets";
 import { TagInput, useWords } from "./tags";
 import { bouncy, Button, Field, Glyph, IconButton, IconSelect, ItemList, Section, Segmented, ShapePicker, spring, Switch, useKeys } from "./ui";
 
-export type SheetId = "style" | `card:${string}`;
+export type SheetId = "style" | "text" | `card:${string}`;
 
 interface Props {
   c: Config;
@@ -596,7 +597,21 @@ export function DividerCardEditor({ data, up, t }: { data: Divider; up: UpData; 
   );
 }
 
+// The text README at the foot of the README: built from the cards until it is edited here.
+function TextReadmeSheet({ c, set, d, t }: Props) {
+  const auto = readmeText(resolveConfig(c, varsOf(c, d)), d);
+  const custom = c.textReadme !== undefined;
+  return (
+    <Section title={t.textReadme}>
+      <Field label={t.textReadme} value={custom ? c.textReadme! : auto} multiline rows={20} mono onChange={(text) => set((k) => ({ ...k, textReadme: text }))} />
+      <p className="note">{t.textReadmeNote}</p>
+      {custom && <Button kind="tonal" icon="restart_alt" onClick={() => set((k) => ({ ...k, textReadme: undefined }))}>{t.textReadmeReset}</Button>}
+    </Section>
+  );
+}
+
 export function SheetBody({ id, shots, onFetchTree, treeBusy, todos, todoBusy, onReadTodos, onRemove, ...p }: Props & { todos: Todos; todoBusy: boolean; onReadTodos: () => void; id: SheetId; avatarSeed: string | null; onReset: () => void; onImage: (f: File) => void; onRemove: () => void; shots: Record<string, string>; onFetchTree: (sectionId: string) => void; treeBusy: boolean }) {
+  if (id === "text") return <TextReadmeSheet {...p} />;
   if (id.startsWith("card:")) {
     const card = (p.c.cards ?? []).find((k) => `card:${k.id}` === id);
     return card ? <CardInspector c={p.c} card={card} set={p.set} t={p.t} d={p.d} shots={shots} onFetchTree={onFetchTree} treeBusy={treeBusy} todos={todos} todoBusy={todoBusy} onReadTodos={onReadTodos} onRemove={onRemove} /> : null;

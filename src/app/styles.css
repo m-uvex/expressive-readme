@@ -471,6 +471,26 @@ a {
   padding: 16px 0 24px;
 }
 
+.paper .text-readme {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: -12px auto 18px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--gh-fg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.paper .text-readme:hover {
+  background: var(--gh-border);
+}
+
 /* Chips */
 .chips-wrap {
   display: flex;

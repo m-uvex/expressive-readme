@@ -730,7 +730,7 @@ export default function App() {
   };
 
   const sheetCard = sheet?.startsWith("card:") ? repoCards.find((k) => `card:${k.id}` === sheet) : undefined;
-  const sheetTitle = sheetCard ? t.cardTypes[sheetCard.type] : t.style;
+  const sheetTitle = sheetCard ? t.cardTypes[sheetCard.type] : sheet === "text" ? t.textReadme : t.style;
 
   if (landing && from) {
     return (
@@ -821,6 +821,7 @@ export default function App() {
         <div className="actions">
           <IconButton icon="share" title={t.share} onClick={share} />
           <IconButton icon="palette" title={t.style} onClick={() => setSheet(sheet === "style" ? null : "style")} active={sheet === "style"} />
+          <IconButton icon="article" title={t.textReadme} onClick={() => setSheet(sheet === "text" ? null : "text")} active={sheet === "text"} />
           <motion.button type="button" className="lang-btn" onClick={switchLang} whileTap={{ scale: 0.85 }} transition={bouncy} title={t.language}>
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.span key={lang} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -14, opacity: 0 }} transition={spring}>
@@ -890,6 +891,10 @@ export default function App() {
             <div className="credit">
               <img draggable={false} src={src("credit")} alt="Made with Expressive Readme" style={{ width: width("credit") * Math.min(1, k), height: width("credit") * Math.min(1, k) * ratio("credit") }} />
             </div>
+            <button type="button" className="text-readme" onClick={() => setSheet("text")}>
+              <Glyph name="chevron_right" size={16} />
+              {t.textReadme}
+            </button>
           </div>
 
           <button type="button" className="add-last" onClick={() => { setAnchor(shownCards[shownCards.length - 1]?.id ?? null); setTab("add"); setDrawer(true); }}>

@@ -7,6 +7,7 @@ import { cutTiles, onlyPieces, shiftPieces, VIEW, viewUrl, type Hot, type Tile a
 import { frame, HALF, withLabel, type FrameInput, type Framed } from "./frame";
 import { esc, svg } from "./kit";
 import { palette } from "./palette";
+import { cardAlt, looksRussian, readmeText } from "./plain";
 import { resolveConfig, varsOf } from "./vars";
 import type { ActivityData, BlockId, CardPart, CardType, CommandsData, Config, CtaData, Data, Divider, GalleryData, ProjectsData, Icons, InfoCard, RepoCard, Shot, Lang, TilesData, TreeData, Tile, TileKind } from "./types";
 
@@ -17,6 +18,7 @@ export * from "./repo";
 export * from "./tiles";
 export * from "./vars";
 export * from "./cards";
+export { cardAlt, cardPlain, plainLine, readmeText } from "./plain";
 export * from "./decor";
 export * from "./todo";
 export { galleryStep, MOVING } from "./gallery";
@@ -704,7 +706,7 @@ const APART = 840 - HALF; // where the right one of two halves starts
 const cardUrl = (card: RepoCard) => card.look?.url?.trim() || undefined;
 
 // Lays out the pictures of a row, or returns null when it has no links and stays as it is.
-function cutRow(c: Config, row: { name: string; title: string; url?: string; art: Framed }[]): CutRow | null {
+function cutRow(c: Config, row: { name: string; title: string; alt: string; url?: string; art: Framed }[]): CutRow | null {
   if (!row.some((x) => x.art.hot.length)) return null;
   const tall = Math.max(...row.map((x) => x.art.height));
   const width = row.length > 1 ? 840 : row[0].art.width;
@@ -713,9 +715,17 @@ function cutRow(c: Config, row: { name: string; title: string; url?: string; art
   // A card that leads nowhere but to its own viewer page stays in one piece, so that page shows all of it.
   const alone = hots.length === 1 && row.length === 1 && !row[0].url && hots[0].url.startsWith(VIEW);
   const tiles = alone ? [{ x: 0, y: 0, w: width, h: tall, url: hots[0].url, alt: row[0].title || hots[0].alt }] : cutTiles(width, tall, hots, zones);
-  // The first plain tile speaks for the card; the others are silent to a screen reader.
-  const first = tiles.find((x) => !x.alt);
-  if (first) first.alt = row.map((x) => x.title).filter(Boolean).join(", ");
+  // The first plain tile of each card speaks for it; the others are silent to a screen reader.
+  // A linked tile keeps its own name in front of the card's words.
+  row.forEach((card, n) => {
+    const zx = n * APART;
+    const zw = row.length > 1 ? (n ? HALF : APART) : width;
+    const own = tiles.filter((t) => Math.min(t.x + t.w, zx + zw) - Math.max(t.x, zx) > 0);
+    const first = own.find((t) => !t.alt) ?? own[0];
+    const words = card.alt.trim() || card.title;
+    if (!first || !words) return;
+    first.alt = first.alt && first.alt !== card.title ? `${first.alt}. ${words}` : words;
+  });
   // A press on a gallery opens the page that leafs through it, reading the slice the pictures ended up in.
   for (const t of tiles) {
     if (!t.url?.startsWith(VIEW)) continue;
@@ -752,7 +762,7 @@ const sliceName = (name: string, n: number) => `${name}-p${n + 1}`;
 
 // The cards of a row, laid out.
 const framedRow = (ctx: Ctx, row: RepoCard[], names: Map<string, string>) =>
-  row.map((card) => ({ name: names.get(card.id)!, title: card.title || card.type, url: cardUrl(card), art: frame(ctx, framed(card), names.get(card.id)!) }));
+  row.map((card) => ({ name: names.get(card.id)!, title: card.title || card.type, alt: cardAlt(ctx.c, ctx.d, card), url: cardUrl(card), art: frame(ctx, framed(card), names.get(card.id)!) }));
 
 // The clickable areas of every card, for the app to lay over its preview.
 export function hotsOf(rawC: Config, d: Data): Map<string, { w: number; h: number; hot: Hot[] }> {
@@ -920,9 +930,9 @@ export function readme(rawC: Config, d: Data, files: Record<string, string>) {
     const name = names.get(card.id)!;
     if (card.type === "hero") {
       const h = card.data as Config["hero"];
-      parts.push(linked(h.url?.trim(), pic("hero", `${h.greeting} ${h.name || c.repoName || c.login}`)));
+      parts.push(linked(h.url?.trim(), pic("hero", cardAlt(c, d, card) || `${h.greeting} ${h.name || c.repoName || c.login}`)));
     } else if (card.type === "divider") {
-      parts.push(pic(name, (card.data as Divider).text || "divider"));
+      parts.push(pic(name, cardAlt(c, d, card) || (card.data as Divider).text || "divider"));
     } else if (card.type === "socials") {
       const st = card.data as Config["socials"];
       parts.push(linkRow(files, rowPrefix(name), st.items.map((s) => ({ url: s.url, alt: s.icon.replace("brand:", "") })), st.variant === "chip" ? "auto" : "56", "&nbsp;", pic));
@@ -932,11 +942,16 @@ export function readme(rawC: Config, d: Data, files: Record<string, string>) {
     } else {
       const cut = cutRow(c, framedRow(flat, cards, names));
       if (cut) parts.push(slicesOf(cut, pic));
-      else parts.push(cards.map((k) => linked(cardUrl(k), pic(names.get(k.id)!, k.title || k.type, k.look?.width === "half" ? "49%" : "100%", "top"))).join("&nbsp;"));
+      else parts.push(cards.map((k) => linked(cardUrl(k), pic(names.get(k.id)!, cardAlt(c, d, k) || k.title || k.type, k.look?.width === "half" ? "49%" : "100%", "top"))).join("&nbsp;"));
       for (const x of cards.flatMap(codeUnder)) parts.push(codeBlock(x.text, x.language));
     }
   }
   const from = c.mode === "repo" && c.repoName ? `${c.login}/${c.repoName}` : c.login;
   parts.push(`<a href="${SITE_URL}?from=${encodeURIComponent(from)}">${pic("credit", "Made with Expressive Readme", "auto")}</a>`);
+  const words = (c.textReadme !== undefined ? c.textReadme : readmeText(c, d)).trim();
+  if (words) {
+    const title = looksRussian(c) ? "Текст README" : "Text README";
+    parts.push(`<details>\n<summary>${title}</summary>\n\n<div align="left">\n\n${words}\n\n</div>\n</details>`);
+  }
   return '<div align="center">\n\n' + parts.join("\n\n") + "\n\n</div>\n";
 }

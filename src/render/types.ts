@@ -286,6 +286,7 @@ export interface Config {
   hidden: BlockId[];
   cards?: RepoCard[]; // the cards, in order; version 1 kept them in the fields below instead
   i18n?: I18n; // extra README languages
+  textReadme?: string; // hand-edited words of the Text README at the end; absent builds them from the cards
   hero: {
     greeting: string;
     name: string;
