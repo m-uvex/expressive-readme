@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type PointerEvent as Press, type CSSProperties, type ReactNode } from "react";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import { allSections, applyProfileParts, applyRepo, cardFilled, cardNames, CARDS, codeUnder, defaults, fetchTree, followsTree, galleryStep, hotsOf, linkedKeys, mapSections, putTodos, readProfileReadme, readTodos, palette, render, repoDefaults, REPO_URL, resolveConfig, rowPrefix, shotPaths, tokenGroups, usedIcons, varsOf, withDefaults, withShotImages, withSteps, withTree, type Config, type Data, type GalleryData, type Hot, type Lang, type ListData, type Mode, type Repo, type RepoCard, type ShapeName, type Steps, type Todos, type TreeData } from "../render";
-import { buildZip, DEMO, DEMO_REPO, DEMO_TODO, existingProfile, fetchLinked, fetchShotImages, fetchText, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, loadRepo, PROFILE_REPO, profileFiles, store } from "./data";
+import { buildZip, DEMO, DEMO_AVATAR, DEMO_LOGIN, DEMO_REPO, DEMO_REPO_NAME, DEMO_TODO, demoConfig, existingProfile, fetchLinked, fetchShotImages, fetchText, hasIcon, LoadError, loadAllIcons, loadProfile, loadRenderer, loadRepo, PROFILE_REPO, profileFiles, store } from "./data";
 import { checkUpdates, existingReadme, install, InstallError, requestCode, submitToken, useDeployKey as addDeployKey, usePulls as allowPulls, waitForToken, whoami, type DeviceCode, type Updates } from "./install";
 import { SheetBody, type SheetId } from "./editors";
 import { DICTS, type Dict } from "./i18n";
@@ -13,13 +13,14 @@ import { SavedMenu } from "./saved";
 import { addressOf, dropSave, getSave, isPrivate, keyOf, lastKey, listSaves, save, saveKey, setAside, setLast, setPrivate, type Save, type View } from "./saves";
 import { cardItems, Library, Outline, Sidebar, type SideTab } from "./sidebar";
 import { TagContext } from "./tags";
-import { bouncy, Button, Glyph, IconButton, Morph, Segmented, spring, Switch, useCycle } from "./ui";
+import { bouncy, Button, Glyph, IconButton, Morph, spring, Switch, useCycle } from "./ui";
 
 type Theme = "system" | "light" | "dark";
-const DEMO_LOGIN = "nova";
-const DEMO_REPO_NAME = "pixel-garden";
 const OLD_BLOCKS = ["hero", "socials", "about", "stack", "projects", "stats", "overview", "contrib", "heatmap", "streak", "divider-wave", "buttons"];
-const DEMO_LISTING: Listing = { dirs: ["public", "src"], files: ["LICENSE", "TODO.md", "package.json"] };
+const DEMO_LISTING: Listing = {
+  dirs: ["action", "docs", "fonts", "proxy", "public", "scripts", "src"],
+  files: [".gitignore", "LICENSE", "action.yml", "index.html", "package-lock.json", "package.json", "tsconfig.json", "vite.config.ts"],
+};
 const CYCLE: ShapeName[] = ["cookie", "clover", "sunny", "flower", "gem", "soft", "cookie12"];
 
 // Storage
@@ -42,8 +43,6 @@ function initialLang(): Lang {
   const saved = read<Lang | null>("ep:lang", null);
   return saved ?? "en";
 }
-
-const demoConfig = (mode: Mode, lang: Lang) => (mode === "repo" ? repoDefaults(DEMO_LOGIN, DEMO_REPO_NAME, lang) : defaults(DEMO_LOGIN, lang));
 
 function migrate(c: Config | null, lang: Lang, mode: Mode = "profile"): Config {
   // v1 saves one block per key; v2 saves a list of cards. Both open; v2 passes through as is.
@@ -203,7 +202,7 @@ export default function App() {
   const [linked, setLinked] = useState<Record<string, Repo>>({});
   const data = useMemo(() => (Object.keys(linked).length ? { ...base, linked } : base), [base, linked]);
   const [exact, setExact] = useState(false);
-  const [avatar, setAvatar] = useState<string | null>(null);
+  const [avatar, setAvatar] = useState<string | null>(() => (config.mode !== "repo" && config.login === DEMO_LOGIN ? DEMO_AVATAR : null));
   const [avatarSeed, setAvatarSeed] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [input, setInput] = useState(config.login === DEMO_LOGIN ? "" : mode === "repo" ? `${config.login}/${config.repoName}` : config.login);
@@ -227,6 +226,7 @@ export default function App() {
   const [readToken, setToken] = useState(() => { try { return localStorage.getItem("ep:readToken") ?? ""; } catch { return ""; } });
   const [remember, setRemember] = useState(() => { try { return localStorage.getItem("ep:readTokenRemember") === "1"; } catch { return false; } });
   const [tokenOpen, setTokenOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
   const token = secret ? readToken : "";
   const [previewing, setPreviewing] = useState(false);
   const [listing, setListing] = useState<Listing | null>(null);
@@ -410,7 +410,7 @@ export default function App() {
     factsRef.current = null;
     setConfig(next);
     setData(next.mode === "repo" ? DEMO_REPO : DEMO);
-    setAvatar(null);
+    setAvatar(next.mode !== "repo" && next.login === DEMO_LOGIN ? DEMO_AVATAR : null);
     setExact(false);
     setInput(isDemoOf(next) ? "" : addressOf(next));
     if (!isDemoOf(next)) next.mode === "repo" ? loadRepository(addressOf(next), "refresh", hidden) : load(next.login, "refresh");
@@ -505,13 +505,24 @@ export default function App() {
   previewRef.current = previewing;
   const modeBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!tokenOpen) return;
+    if (!tokenOpen && !modeOpen) return;
     const away = (e: PointerEvent) => {
-      if (!modeBox.current?.contains(e.target as Node)) setTokenOpen(false);
+      if (!modeBox.current?.contains(e.target as Node)) {
+        setTokenOpen(false);
+        setModeOpen(false);
+      }
     };
     addEventListener("pointerdown", away);
     return () => removeEventListener("pointerdown", away);
-  }, [tokenOpen]);
+  }, [tokenOpen, modeOpen]);
+
+  const modeItems: { view: View | "bio"; icon: string; label: string; later?: string }[] = [
+    { view: "profile", icon: "person", label: t.modeProfile },
+    { view: "repo", icon: "book_2", label: t.modeRepo },
+    { view: "private", icon: "lock", label: t.modePrivate },
+    { view: "bio", icon: "link", label: t.modeBio, later: t.soon },
+  ];
+  const currentMode = modeItems.find((x) => x.view === view) ?? modeItems[0];
 
   const share = async () => {
     const url = `${location.origin}${location.pathname}#c=${encode(config)}`;
@@ -543,7 +554,7 @@ export default function App() {
     setConfig(next);
     setInput("");
     setData(next.mode === "repo" ? DEMO_REPO : DEMO);
-    setAvatar(null);
+    setAvatar(next.mode !== "repo" && next.login === DEMO_LOGIN ? DEMO_AVATAR : null);
     setLanding(false);
     setTimeout(() => field.current?.focus(), 400);
   };
@@ -569,6 +580,7 @@ export default function App() {
         // One at a time, from the top.
         if (previewRef.current) return setPreviewing(false);
         setTokenOpen(false);
+        setModeOpen(false);
         setDialog(false);
         setDrawer(false);
         setSheet(null);
@@ -726,6 +738,7 @@ export default function App() {
 
   const reset = () => {
     if (!confirm(t.resetConfirm)) return;
+    if (isDemoOf(config)) return setConfig(demoConfig(mode, lang));
     setConfig(mode === "repo" ? repoDefaults(config.login, config.repoName ?? "", lang) : defaults(config.login, lang));
   };
 
@@ -756,67 +769,120 @@ export default function App() {
     <div className={`app${wide && sheet ? " editing" : ""}`}>
       <Backdrop />
       <header className="topbar">
-        <Logo />
-        <div className="topbar-mid">
-        <form
-          className="login"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-        >
-          <Glyph name="brand:github" size={22} />
-          <input ref={field} value={input} onChange={(e) => setInput(e.target.value)} placeholder={mode === "repo" ? t.loginRepo : t.login} spellCheck={false} autoCapitalize="off" aria-label={mode === "repo" ? t.loginRepo : t.login} />
-          <SavedMenu read={() => listSaves().filter((x) => !isDemoOf(x.config))} current={key} onOpen={openSave} onForget={forget} onRefill={isDemo ? undefined : refill} t={t} lang={lang} />
-          <AnimatePresence mode="wait" initial={false}>
-            {loading ? (
-              <motion.span key="l" className="login-state" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={bouncy}>
-                <Loader />
+        <div className="topbar-left">
+          <Logo />
+          <div className="mode-wrap" ref={modeBox}>
+            <motion.button
+              type="button"
+              className="mode-toggle"
+              aria-haspopup="menu"
+              aria-expanded={modeOpen}
+              aria-label={t.modeMenu}
+              whileTap={{ scale: 0.96 }}
+              transition={bouncy}
+              onClick={() => {
+                setModeOpen((v) => !v);
+                setTokenOpen(false);
+              }}
+            >
+              <Glyph name={currentMode.icon} size={20} />
+              <span>{currentMode.label}</span>
+              <motion.span className="mode-caret" animate={{ rotate: modeOpen ? 180 : 0 }} transition={bouncy}>
+                <Glyph name="keyboard_arrow_down" size={20} />
               </motion.span>
-            ) : (
-              <motion.button key="b" type="submit" className="login-go" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={bouncy} whileTap={{ scale: 0.85 }} aria-label={t.load}>
-                <Glyph name="arrow_outward" size={20} />
-              </motion.button>
-            )}
-          </AnimatePresence>
-        </form>
-        <div className="mode-wrap" ref={modeBox}>
-          <Segmented className="mode-switch" value={view as string} onChange={(v) => switchMode(v as View)} options={[["profile", t.modeProfile], ["repo", t.modeRepo], ["private", t.modePrivate], ["bio", t.modeBio, t.soon]]} />
-          <AnimatePresence>
-            {tokenOpen && view === "private" && (
-              <motion.form
-                className="token-pop"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={spring}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setTokenOpen(false);
-                  if (input.trim()) loadRepository(input, "open");
-                  else field.current?.focus();
-                }}
-              >
-                <span className="field-label">{t.privateRepo}</span>
-                <input
-                  type="password"
-                  value={readToken}
-                  placeholder="github_pat_..."
-                  spellCheck={false}
-                  autoComplete="off"
-                  aria-label={t.privateRepo}
-                  onChange={(e) => saveToken(e.target.value.trim(), remember)}
-                />
-                <p className="note">{t.tokenHint}</p>
-                <Switch label={t.rememberToken} value={remember} onChange={(keep) => saveToken(readToken, keep)} />
-                <div className="inline">
-                  <Button onClick={() => { setTokenOpen(false); input.trim() ? loadRepository(input, "open") : field.current?.focus(); }} disabled={!readToken}>{input.trim() ? t.load : t.tokenDone}</Button>
-                  {readToken && <Button kind="text" icon="delete" onClick={() => saveToken("", remember)}>{t.forgetToken}</Button>}
-                </div>
-              </motion.form>
-            )}
-          </AnimatePresence>
+            </motion.button>
+            <AnimatePresence>
+              {modeOpen && (
+                <motion.div
+                  className="mode-menu"
+                  role="menu"
+                  aria-label={t.modeMenu}
+                  initial={{ opacity: 0, scale: 0.86, y: -8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.9, y: -6 }}
+                  transition={spring}
+                >
+                  {modeItems.map((item) => (
+                    <motion.button
+                      key={item.view}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={view === item.view}
+                      disabled={!!item.later}
+                      className={`mode-item${view === item.view ? " on" : ""}`}
+                      whileTap={item.later ? undefined : { scale: 0.97 }}
+                      onClick={() => {
+                        setModeOpen(false);
+                        if (item.view !== "bio") switchMode(item.view);
+                      }}
+                    >
+                      <Glyph name={item.icon} size={20} />
+                      <span>{item.label}</span>
+                      {item.later ? <small>{item.later}</small> : view === item.view && <span className="mode-check"><Glyph name="check" size={18} /></span>}
+                    </motion.button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <AnimatePresence>
+              {tokenOpen && view === "private" && (
+                <motion.form
+                  className="token-pop"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={spring}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setTokenOpen(false);
+                    if (input.trim()) loadRepository(input, "open");
+                    else field.current?.focus();
+                  }}
+                >
+                  <span className="field-label">{t.privateRepo}</span>
+                  <input
+                    type="password"
+                    value={readToken}
+                    placeholder="github_pat_..."
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-label={t.privateRepo}
+                    onChange={(e) => saveToken(e.target.value.trim(), remember)}
+                  />
+                  <p className="note">{t.tokenHint}</p>
+                  <Switch label={t.rememberToken} value={remember} onChange={(keep) => saveToken(readToken, keep)} />
+                  <div className="inline">
+                    <Button onClick={() => { setTokenOpen(false); input.trim() ? loadRepository(input, "open") : field.current?.focus(); }} disabled={!readToken}>{input.trim() ? t.load : t.tokenDone}</Button>
+                    {readToken && <Button kind="text" icon="delete" onClick={() => saveToken("", remember)}>{t.forgetToken}</Button>}
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
+        <div className="topbar-mid">
+          <form
+            className="login"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <Glyph name="brand:github" size={22} />
+            <input ref={field} value={input} onChange={(e) => setInput(e.target.value)} placeholder={mode === "repo" ? t.loginRepo : t.login} spellCheck={false} autoCapitalize="off" aria-label={mode === "repo" ? t.loginRepo : t.login} />
+            <SavedMenu read={() => listSaves().filter((x) => !isDemoOf(x.config))} current={key} onOpen={openSave} onForget={forget} onRefill={isDemo ? undefined : refill} t={t} lang={lang} />
+            <AnimatePresence mode="wait" initial={false}>
+              {loading ? (
+                <motion.span key="l" className="login-state" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={bouncy}>
+                  <Loader />
+                </motion.span>
+              ) : (
+                <motion.button key="b" type="submit" className="login-go" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={bouncy} whileTap={{ scale: 0.85 }} aria-label={t.load}>
+                  <Glyph name="arrow_outward" size={20} />
+                </motion.button>
+              )}
+            </AnimatePresence>
+          </form>
         </div>
         <div className="actions">
           <IconButton icon="share" title={t.share} onClick={share} />

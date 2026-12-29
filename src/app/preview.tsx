@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fmt, PROFILE_README, readme, render, SITE_URL, type Config, type Data } from "../render";
 import { esc } from "../render/kit";
 import { store } from "./data";
+import { markdown } from "./markdown";
 import type { Dict } from "./i18n";
 import { IconButton, Segmented, spring } from "./ui";
 
@@ -41,11 +42,48 @@ a{color:var(--link)}
 .person .head span{border:0;padding:0;font-weight:400}
 .md{padding:32px;font-size:16px;line-height:1.5}
 .person .md{padding:24px}
-.md p{margin:0 0 16px;text-align:center}
 .md>:last-child{margin-bottom:0}
+.md [align="center"]{text-align:center}
+.md [align="left"]{text-align:left}
+.md [align="right"]{text-align:right}
+.md p{margin:0 0 16px}
 .md img{max-width:100%;vertical-align:middle;background:transparent}
 .md img[align=top]{vertical-align:top}
+.md a{color:var(--link);text-decoration:none}
+.md a:hover{text-decoration:underline}
+.md strong{font-weight:600}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{margin:24px 0 16px;font-weight:600;line-height:1.25}
+.md h1{font-size:2em;padding-bottom:.3em;border-bottom:1px solid var(--line)}
+.md h2{font-size:1.5em;padding-bottom:.3em;border-bottom:1px solid var(--line)}
+.md h3{font-size:1.25em}
+.md h4{font-size:1em}
+.md h5{font-size:.875em}
+.md h6{font-size:.85em;color:var(--mute)}
+.md ul,.md ol{margin:0 0 16px;padding-left:2em}
+.md li+li{margin-top:.25em}
+.md li>p{margin:8px 0}
+.md li>p:first-child{margin-top:0}
+.md li>p:last-child{margin-bottom:0}
+.md ul ul,.md ul ol,.md ol ul,.md ol ol{margin:4px 0 0}
+.md .contains-task-list{padding-left:1.6em;list-style:none}
+.md .task-list-item>input[type="checkbox"]{margin:0 .35em .2em -1.35em;vertical-align:middle;accent-color:var(--link)}
+.md code{font:85% ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:.2em .4em;border-radius:6px;background:var(--soft)}
 .md pre{margin:0 0 16px;padding:16px;overflow:auto;border-radius:6px;background:var(--soft);font:13.6px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:left}
+.md pre code{padding:0;border-radius:0;background:transparent;font:inherit;white-space:pre}
+.md blockquote{margin:0 0 16px;padding:0 1em;color:var(--mute);border-left:.25em solid var(--line)}
+.md blockquote>:last-child{margin-bottom:0}
+.md hr{height:.25em;margin:24px 0;padding:0;border:0;background:var(--line)}
+.md table{display:block;width:max-content;max-width:100%;overflow:auto;margin:0 0 16px;border-spacing:0;border-collapse:collapse;font-size:14px}
+.md th,.md td{padding:6px 13px;border:1px solid var(--line)}
+.md th{font-weight:600}
+.md tr:nth-child(2n) td{background:color-mix(in srgb,var(--soft) 55%,transparent)}
+.md details{margin:16px 0 0}
+.md summary{cursor:pointer;font-weight:600;padding:4px 0;line-height:1.5}
+.md summary::marker{color:var(--mute)}
+.md details[open]>summary{margin-bottom:8px}
+.md details> :last-child{margin-bottom:0}
+.md del{color:var(--mute)}
+.md kbd{padding:3px 5px;font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:10px;border:1px solid var(--line);border-radius:6px;box-shadow:inset 0 -1px 0 var(--line)}
 h2{margin:0 0 12px;font-size:16px;font-weight:600}
 aside p{margin:0 0 12px}
 aside .mute,.mute{color:var(--mute)}
@@ -74,25 +112,6 @@ aside .mute,.mute{color:var(--mute)}
 
 const FOLDER = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.2.8 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5L6.1 1.5A1.7 1.7 0 0 0 4.9 1z"/></svg>';
 const FILE = '<svg width="16" height="16" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3.75 0h5.6L14 4.65v9.6A1.75 1.75 0 0 1 12.25 16h-8.5A1.75 1.75 0 0 1 2 14.25V1.75C2 .8 2.8 0 3.75 0zm0 1.5a.25.25 0 0 0-.25.25v12.5c0 .14.1.25.25.25h8.5a.25.25 0 0 0 .25-.25V6H9.25A1.25 1.25 0 0 1 8 4.75V1.5z"/></svg>';
-
-// The README text as GitHub turns it into a page: blank lines make paragraphs, fences make code blocks.
-function page(md: string, pic: (path: string) => string, link: (url: string) => string | null): string {
-  const kept: string[] = [];
-  const text = md
-    .replace(/<div align="left">\n\n(`{3,})[^\n]*\n([\s\S]*?)\n\1\n\n<\/div>/g, (_, _fence, code: string) => `@@${kept.push(`<pre>${esc(code)}</pre>`) - 1}@@`)
-    .replace(/^<div align="center">\n\n|\n\n<\/div>\n?$/g, "");
-  return text
-    .split(/\n{2,}/)
-    .map((block) => (/^@@\d+@@$/.test(block) ? block : `<p>${block}</p>`))
-    .join("\n")
-    .replace(/<picture><source[^>]*srcset="([^"]+)"[^>]*><img src="([^"]+)"/g, (_, dark: string, light: string) => `<img src="${pic(`${dark}|${light}`)}"`)
-    .replace(/<\/picture>/g, "")
-    .replace(/<a href="([^"]*)"/g, (_, url: string) => {
-      const to = link(url.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
-      return to ? `<a href="${esc(to)}" target="_blank" rel="noopener"` : "<a";
-    })
-    .replace(/@@(\d+)@@/g, (_, n) => kept[Number(n)]);
-}
 
 const mark = (list: [string, string | number][]) => `<div class="tabs">${list.map(([name, n], k) => `<span${k ? "" : ' class="on"'}>${name}${n === "" ? "" : ` <span class="tag">${n}</span>`}</span>`).join("")}</div>`;
 
@@ -157,7 +176,12 @@ export function RepoPreview({ config, data, avatar, listing, secret, dark: start
       if (/^(https?:|mailto:)/i.test(url)) return url;
       return /^[a-z][a-z0-9+.-]*:/i.test(url) ? null : `https://github.com/${config.login}/${repo ? config.repoName : PROFILE_README(config)}/blob/HEAD/${url.replace(/^\.?\//, "")}`;
     };
-    const body = page(made.md, (pair) => file(pair.split("|")[dark ? 0 : 1]), link);
+    const image = (url: string) => {
+      if (/^(https?:|blob:|data:image\/)/i.test(url)) return url;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("#")) return null;
+      return `https://raw.githubusercontent.com/${config.login}/${repo ? config.repoName : PROFILE_README(config)}/HEAD/${url.replace(/^\.?\//, "")}`;
+    };
+    const body = markdown(made.md, { pic: (pair) => file(pair.split("|")[dark ? 0 : 1]), link, image });
     return `<!doctype html><html class="${dark ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${CSS}</style></head><body>${repo ? repoPage(config, data, body, listing, secret) : profilePage(config, data, body, avatar)}</body></html>`;
   }, [urls, made, dark, config, data, avatar, listing, secret]);
   return (

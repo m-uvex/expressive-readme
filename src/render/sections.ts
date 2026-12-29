@@ -188,11 +188,13 @@ export function listSection(ctx: Ctx, s: ListData, box: Box): Drawn {
     const cw = (w - gap * (cols - 1)) / cols;
     for (let r = 0; r < items.length; r += cols) {
       const row = items.slice(r, r + cols);
+      // A card left over at the end takes the whole row.
+      const rw = cols > 1 && row.length === 1 ? w : cw;
       const laid = row.map((x) => {
         const url = link(x);
         const side = url && !cards ? 32 : 0;
-        const label = richLines(x.label, cards ? 18 : 17, cards ? cw - 92 : cw - 70 - side, cards ? 650 : 500);
-        const text = x.text?.trim() ? richLines(x.text, 14.5, cards ? cw - 40 : cw - 70 - side) : [];
+        const label = richLines(x.label, cards ? 18 : 17, cards ? rw - 92 : rw - 70 - side, cards ? 650 : 500);
+        const text = x.text?.trim() ? richLines(x.text, 14.5, cards ? rw - 40 : rw - 70 - side) : [];
         const lh = cards ? 22 : 22;
         // In a card the heading stands beside the icon and the text runs below both.
         const top = Math.max(44, label.length * lh);
@@ -207,7 +209,7 @@ export function listSection(ctx: Ctx, s: ListData, box: Box): Drawn {
         const done = layout === "checks" && q.x.done;
         if (cards) {
           const mid = y + 18 + q.top / 2;
-          g.push(rect(x, y, cw, h, 24, p.surfaceContainerHigh));
+          g.push(rect(x, y, rw, h, 24, p.surfaceContainerHigh));
           g.push(pop(`<path d="${shape(CARD_SHAPES[at % CARD_SHAPES.length], x + 40, mid, 22)}" fill="${p.primaryContainer}"/>` + icon(i, q.x.icon || "star", x + 29, mid - 11, 22, p.onPrimaryContainer), 0.2 + at * 0.05));
           g.push(rich(q.label, x + 74, mid - (q.label.length * q.lh) / 2 + 17, 18, q.lh, p.onSurface, p, { weight: 650 }));
           if (q.text.length) g.push(rich(q.text, x + 20, y + 18 + q.top + 24, 14.5, 20, p.onSurfaceVariant, p));
@@ -217,7 +219,7 @@ export function listSection(ctx: Ctx, s: ListData, box: Box): Drawn {
             if (!last) g.push(`<line x1="${x + 20}" x2="${x + 20}" y1="${y + 40}" y2="${y + h + gap + 4}" stroke="${p.outlineVariant}" stroke-width="2" stroke-linecap="round"/>`);
             g.push(`<path d="${shape("cookie", x + 20, y + 23, 19)}" fill="${p.primaryContainer}"/>`, txt(x + 20, y + 29, String(r + c + 1), 16, p.onPrimaryContainer, { weight: 700, anchor: "middle" }));
           } else {
-            g.push(rect(x, y, cw, h, 16, p.surfaceContainerHigh));
+            g.push(rect(x, y, rw, h, 16, p.surfaceContainerHigh));
             const cy = y + 23;
             if (layout === "checks") {
               g.push(done ? `<circle cx="${x + 26}" cy="${cy}" r="12" fill="${p.primary}"/>` + icon(i, "check", x + 18, cy - 8, 16, p.onPrimary) : `<circle cx="${x + 26}" cy="${cy}" r="11" fill="none" stroke="${p.outline}" stroke-width="2"/>`);
@@ -225,10 +227,10 @@ export function listSection(ctx: Ctx, s: ListData, box: Box): Drawn {
           }
           g.push(rich(q.label, x + 54, y + 29, 17, q.lh, done ? p.onSurfaceVariant : p.onSurface, p, { weight: 500 }));
           if (q.text.length) g.push(rich(q.text, x + 54, y + 28 + q.label.length * q.lh, 14.5, 20, p.onSurfaceVariant, p));
-          if (q.url) g.push(icon(i, "arrow_outward", x + cw - 32, y + 14, 18, p.onSurfaceVariant));
+          if (q.url) g.push(icon(i, "arrow_outward", x + rw - 32, y + 14, 18, p.onSurfaceVariant));
         }
-        b.push(piece(x, y, cw, h + gap, up(0.12 + at * 0.06, g.join(""))));
-        if (q.url) hot.push({ x, y, w: cw, h, url: q.url, alt: plainText(q.x.label) });
+        b.push(piece(x, y, rw, h + gap, up(0.12 + at * 0.06, g.join(""))));
+        if (q.url) hot.push({ x, y, w: rw, h, url: q.url, alt: plainText(q.x.label) });
       });
       y += h + gap;
     }
@@ -377,11 +379,13 @@ export function shortcutsSection(ctx: Ctx, s: ShortcutsData, box: Box): Drawn {
   const capsWidth = (keys: string[]) => keys.reduce((a, k) => a + Math.max(30, textWidth(k, 13, 600) + 20), 0) + Math.max(0, keys.length - 1) * 18;
   const cols = w >= 500 && s.layout !== "rows" && items.length > 3 && parts.every((k) => capsWidth(k) <= 170) ? 2 : 1;
   const cw = (w - (cols - 1) * 12) / cols;
+  const wide = (n: number) => (cols > 1 && n === items.length - 1 && n % cols === 0 ? w : cw);
   // Words that find too little room beside the keys go below them.
   const laid = items.map((it, n) => {
-    const beside = cw - capsWidth(parts[n]) - 42;
+    const rw = wide(n);
+    const beside = rw - capsWidth(parts[n]) - 42;
     const under = beside < 110;
-    const text = wrap(it.label, 16, under ? cw - 28 : beside, 500);
+    const text = wrap(it.label, 16, under ? rw - 28 : beside, 500);
     return { under, text, h: (under ? 48 + text.length * 21 : 44 + (text.length - 1) * 21) };
   });
   let y = 0;
@@ -392,7 +396,7 @@ export function shortcutsSection(ctx: Ctx, s: ShortcutsData, box: Box): Drawn {
       y += n ? tall + 8 : 0;
       tall = Math.max(...laid.slice(n, n + cols).map((q) => q.h));
     }
-    const g = [rect(x, y, cw, tall, 16, p.surfaceContainerHigh)];
+    const g = [rect(x, y, wide(n), tall, 16, p.surfaceContainerHigh)];
     let kx = x + 14;
     parts[n].forEach((k, ki) => {
       if (ki) {
@@ -761,8 +765,10 @@ export function infoSection(ctx: Ctx, s: ContributingData, box: Box): Drawn {
   let y = 0;
   for (let r = 0; r < cards.length; r += cols) {
     const row = cards.slice(r, r + cols);
-    const text = row.map((x) => richLines(x.text, 15, rowsLayout ? tw - 116 : tw - 44));
-    const title = row.map((x) => wrap(x.title, 20, tw - 112, 650));
+    // A card left over at the end takes the whole row.
+    const rw = cols > 1 && row.length === 1 ? w : tw;
+    const text = row.map((x) => richLines(x.text, 15, rowsLayout ? tw - 116 : rw - 44));
+    const title = row.map((x) => wrap(x.title, 20, rw - 112, 650));
     // The heading stands beside the icon; every further line of it pushes the text down.
     const drop = title.map((l) => (l.length - 1) * 25);
     const h = Math.max(...text.map((t, k) => (rowsLayout ? Math.max(100, 52 + drop[k] + t.length * 21 + 20) : 76 + Math.max(0, drop[k] - 12) + Math.max(1, t.length) * 21 + 22)));
@@ -772,15 +778,15 @@ export function infoSection(ctx: Ctx, s: ContributingData, box: Box): Drawn {
       const x = c * (tw + gap);
       const cy = rowsLayout ? y + h / 2 : y + 50;
       const g = [
-        rect(x, y, tw, h, 26, lead ? p.primaryContainer : p.surfaceContainerHigh),
+        rect(x, y, rw, h, 26, lead ? p.primaryContainer : p.surfaceContainerHigh),
         pop(`${turning(CARD_SHAPES[at % CARD_SHAPES.length], x + 52, cy, 26, lead ? "spin" : "spin-r", lead ? p.primary : p.secondaryContainer)}`, 0.2 + at * 0.1),
         icon(i, card.icon || "star", x + 40, cy - 12, 24, lead ? p.onPrimary : p.onSecondaryContainer),
         rows(title[c], x + 92, rowsLayout ? y + (text[c].length ? 38 : h / 2 + 7 - drop[c] / 2) : y + 57 - Math.min(12, drop[c] / 2), 25, 20, lead ? p.onPrimaryContainer : p.onSurface, { weight: 650 }),
         rich(text[c], rowsLayout ? x + 92 : x + 22, rowsLayout ? y + 62 + drop[c] : y + 96 + Math.max(0, drop[c] - 12), 15, 21, lead ? p.onPrimaryContainer : p.onSurfaceVariant, lead ? { ...p, primary: p.onPrimaryContainer } : p),
       ];
-      b.push(piece(x, y, tw, h, up(0.12 + at * 0.1, g.join(""))));
+      b.push(piece(x, y, rw, h, up(0.12 + at * 0.1, g.join(""))));
       const url = card.url?.trim() || firstLink(card.title, card.text);
-      if (url) hot.push({ x, y, w: tw, h, url, alt: plainText(card.title || card.text) });
+      if (url) hot.push({ x, y, w: rw, h, url, alt: plainText(card.title || card.text) });
     });
     y += h + gap;
   }
@@ -1020,18 +1026,20 @@ export function linksSection(ctx: Ctx, s: LinksData, box: Box): Drawn {
   }
   const cols = s.layout === "grid" && w >= 500 ? 2 : 1;
   const cw = (w - (cols - 1) * 10) / cols;
+  const wide = (n: number) => (cols > 1 && n === items.length - 1 && n % cols === 0 ? w : cw);
   const hot: Hot[] = [];
-  const text = items.map((x) => wrap(x.label, 16, cw - 110, 500));
+  const text = items.map((x, n) => wrap(x.label, 16, wide(n) - 110, 500));
   let y = 0;
   let tall = 0;
   const b = items.map((item, n) => {
     const x = (n % cols) * (cw + 10);
+    const rw = wide(n);
     if (n % cols === 0) {
       y += n ? tall + 8 : 0;
       tall = 52 + (Math.max(...text.slice(n, n + cols).map((l) => l.length)) - 1) * 21;
     }
-    if (item.url.trim()) hot.push({ x, y, w: cw, h: tall, url: item.url.trim(), alt: item.label });
-    return piece(x, y, cw, tall, up(0.12 + n * 0.06, rect(x, y, cw, tall, 18, p.surfaceContainerHigh) + `<circle cx="${x + 30}" cy="${y + 26}" r="16" fill="${p.secondaryContainer}"/>` + icon(i, item.icon || "link", x + 21, y + 17, 18, p.onSecondaryContainer) + rows(text[n], x + 60, y + 32, 21, 16, p.onSurface, { weight: 500 }) + icon(i, "arrow_outward", x + cw - 34, y + 17, 18, p.onSurfaceVariant)));
+    if (item.url.trim()) hot.push({ x, y, w: rw, h: tall, url: item.url.trim(), alt: item.label });
+    return piece(x, y, rw, tall, up(0.12 + n * 0.06, rect(x, y, rw, tall, 18, p.surfaceContainerHigh) + `<circle cx="${x + 30}" cy="${y + 26}" r="16" fill="${p.secondaryContainer}"/>` + icon(i, item.icon || "link", x + 21, y + 17, 18, p.onSecondaryContainer) + rows(text[n], x + 60, y + 32, 21, 16, p.onSurface, { weight: 500 }) + icon(i, "arrow_outward", x + rw - 34, y + 17, 18, p.onSurfaceVariant)));
   });
   return { body: b.join(""), h: y + tall, hot };
 }

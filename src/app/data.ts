@@ -1,6 +1,11 @@
 import { zipSync, strToU8 } from "fflate";
 import core from "../render/core-icons.json";
-import { fetchRepo, githubKey, outputPath, pickIcons, readme, render, repoData, RepoError, repoFrom, savedConfig, shotPaths, streakOf, TEXT_ICON, usedIcons, type Config, type Data, type Day, type Icons, type Repo, type RepoFacts } from "../render";
+import { fetchRepo, githubKey, outputPath, pickIcons, readme, render, repoData, RepoError, repoFrom, savedConfig, shotPaths, streakOf, TEXT_ICON, usedIcons, withDefaults, type Config, type Data, type Day, type Icons, type Lang, type Mode, type Repo, type RepoFacts } from "../render";
+import { DEFAULT_AVATAR } from "./defaults/avatar";
+import profileConfig from "./defaults/profile.json";
+import repoConfig from "./defaults/repo.json";
+import profileData from "./defaults/profile-data.json";
+import repoDataDefault from "./defaults/repo-data.json";
 
 // Icons
 export const store: Icons = structuredClone(core) as Icons;
@@ -32,64 +37,18 @@ export async function loadRenderer() {
   if (!rendererText) rendererText = await fetch("renderer.mjs").then((r) => r.text());
 }
 
-// Demo
-function demoDays(): (Day | null)[][] {
-  const now = new Date();
-  const out: (Day | null)[][] = [];
-  const seed = [3, 0, 5, 8, 2, 0, 1, 4, 6, 0, 2, 9, 3, 1, 0, 7, 4, 2, 5, 0, 3];
-  const start = new Date(now);
-  start.setDate(now.getDate() - now.getDay() - 14);
-  for (let w = 0; w < 3; w++) {
-    const row: (Day | null)[] = [];
-    for (let d = 0; d < 7; d++) {
-      const date = new Date(start);
-      date.setDate(start.getDate() + w * 7 + d);
-      row.push(date > now ? null : { c: seed[w * 7 + d], day: date.getDate(), today: date.toDateString() === now.toDateString() });
-    }
-    out.push(row);
-  }
-  return out;
+// Defaults
+// The app opens on Musa's profile and on the expressive-readme repository. Their setups and figures
+// are bundled so the first screen works offline.
+export const DEMO_LOGIN = "m-uvex";
+export const DEMO_REPO_NAME = "expressive-readme";
+export const DEMO_AVATAR = DEFAULT_AVATAR;
+export const DEMO: Data = profileData as unknown as Data;
+export const DEMO_REPO: Data = repoDataDefault as unknown as Data;
+
+export function demoConfig(mode: Mode, lang: Lang): Config {
+  return withDefaults(structuredClone(mode === "repo" ? repoConfig : profileConfig) as unknown as Config, lang);
 }
-
-function demoSeries(): number[] {
-  const out: number[] = [];
-  for (let n = 0; n < 366; n++) out.push(n % 11 === 4 ? 0 : Math.max(0, Math.round(3 + 3 * Math.sin(n / 3.1) + 2 * Math.sin(n / 7.3) + (n % 5 === 0 ? 2 : 0))));
-  return out;
-}
-
-const demoRepos: Repo[] = [
-  { name: "pixel-garden", url: "#", text: "A cozy pixel art editor that runs in the browser", fork: false, stars: 64, language: "TypeScript", topics: ["design"] },
-  { name: "tiny-weather", url: "#", text: "Minimal weather widget for the desktop", fork: false, stars: 31, language: "Rust", topics: [] },
-  { name: "echo-bot", url: "#", text: "Discord bot that plays lo-fi radio", fork: false, stars: 18, language: "Python", topics: ["discord"] },
-  { name: "dotfiles", url: "#", text: "Hyprland setup with Material You colors", fork: true, stars: 9, language: "Shell", topics: ["hyprland"] },
-];
-
-export const DEMO: Data = {
-  stars: 128,
-  contributions: 1024,
-  repos: 24,
-  followers: 56,
-  languages: [["TypeScript", 48], ["Python", 22], ["Rust", 14], ["CSS", 9], ["HTML", 7]],
-  days: demoDays(),
-  series: demoSeries(),
-  streak: { current: 4, longest: 23 },
-  pins: demoRepos,
-  all: demoRepos,
-};
-
-export const DEMO_REPO: Data = {
-  stars: 64,
-  contributions: 0,
-  repos: 0,
-  followers: 0,
-  languages: [["TypeScript", 71], ["CSS", 17], ["HTML", 8], ["JavaScript", 4]],
-  days: [],
-  series: [],
-  streak: { current: 0, longest: 0 },
-  pins: [],
-  all: [],
-  repo: { forks: 8, issues: 3, license: "MIT", release: { tag: "v1.4.0", date: "2026-11-02T09:00:00Z" }, ci: { state: "passing" }, topics: ["pixel-art", "editor", "design"], watchers: 12, size: 2350, language: "TypeScript", updated: "2026-11-20T10:00:00Z" },
-};
 
 export const DEMO_TODO = `# TODO
 
