@@ -10,11 +10,11 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/list-dark.svg"><img src=".readme/assets/list-light.svg" width="100%" align="top" alt="Features Material 3 Expressive design: Duh... With dynamic theming too! Dynamic theming: Not only in the generator but also when installed, the readme will adapt to the reader&#x27;s settings and switch dark/light theme automatically Animations: Lots of them! Real stats: When you install the readme, it also installs a worker that updates the readme daily so all stats are always up-to-date Profiles, Repos and more: Create expressive readmes for profiles, repos and even private repos! (Soon also bio-link pages) Easy to use: Generator comes with a Preview button to see how your readme will look on real GitHub and a Download button to easily and quickly install the readme to your profile/repo and set up auto-updating Tags &amp; advanced options: Instead of hardcoded text, you can use tags which act like variables and pull info like the homepage from GitHub And more!: Ran out of stuff to say, just try it out for yourself lol"></picture>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/cta-3-p1-dark.svg"><img src=".readme/assets/cta-3-p1-light.svg" width="77.619%" align="top" alt="Like expressive-readme? 2 people starred it already. One more would make the day. Star on GitHub"></picture><a href="https://github.com/m-uvex/expressive-readme"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/cta-3-p2-dark.svg"><img src=".readme/assets/cta-3-p2-light.svg" width="22.380%" align="top" alt="Star on GitHub"></picture></a>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/cta-3-p1-dark.svg"><img src=".readme/assets/cta-3-p1-light.svg" width="77.619%" align="top" alt="Like expressive-readme? 4 people starred it already. One more would make the day. Star on GitHub"></picture><a href="https://github.com/m-uvex/expressive-readme"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/cta-3-p2-dark.svg"><img src=".readme/assets/cta-3-p2-light.svg" width="22.380%" align="top" alt="Star on GitHub"></picture></a>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/divider-jqmyso-dark.svg"><img src=".readme/assets/divider-jqmyso-light.svg" width="100%" alt="divider"></picture>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p1-dark.svg"><img src=".readme/assets/tiles-p1-light.svg" width="100.000%" align="top" alt="At a glance Stars earned: 2 Forks: 0 Open issues: 0 Languages JavaScript: 58.5% TypeScript: 37.6% CSS: 3.1% HTML: 0.8%"></picture><a href="https://github.com/m-uvex/expressive-readme/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p2-dark.svg"><img src=".readme/assets/tiles-p2-light.svg" width="34.166%" align="top" alt="Stars earned: 2"></picture></a><a href="https://github.com/m-uvex/expressive-readme/forks"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p3-dark.svg"><img src=".readme/assets/tiles-p3-light.svg" width="31.666%" align="top" alt="Forks: 0"></picture></a><a href="https://github.com/m-uvex/expressive-readme/issues"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p4-dark.svg"><img src=".readme/assets/tiles-p4-light.svg" width="34.166%" align="top" alt="Open issues: 0"></picture></a><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p5-dark.svg"><img src=".readme/assets/tiles-p5-light.svg" width="100.000%" align="top" alt=""></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p1-dark.svg"><img src=".readme/assets/tiles-p1-light.svg" width="100.000%" align="top" alt="At a glance Stars earned: 4 Forks: 0 Open issues: 0 Languages JavaScript: 58.7% TypeScript: 37.4% CSS: 3.1% HTML: 0.8%"></picture><a href="https://github.com/m-uvex/expressive-readme/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p2-dark.svg"><img src=".readme/assets/tiles-p2-light.svg" width="34.166%" align="top" alt="Stars earned: 4"></picture></a><a href="https://github.com/m-uvex/expressive-readme/forks"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p3-dark.svg"><img src=".readme/assets/tiles-p3-light.svg" width="31.666%" align="top" alt="Forks: 0"></picture></a><a href="https://github.com/m-uvex/expressive-readme/issues"><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p4-dark.svg"><img src=".readme/assets/tiles-p4-light.svg" width="34.166%" align="top" alt="Open issues: 0"></picture></a><picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/tiles-p5-dark.svg"><img src=".readme/assets/tiles-p5-light.svg" width="100.000%" align="top" alt=""></picture>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".readme/assets/contributing-dark.svg"><img src=".readme/assets/contributing-light.svg" width="100%" align="top" alt="Info Contribute: PRs welcome for new blocks, icons, or features. MIT: This fork is licensed under the MIT license following the original"></picture>
 
@@ -63,20 +63,20 @@ This project is a fork of ProTechPh's expressive-profile, which in itself is a f
 
 ## Like expressive-readme?
 
-2 people starred it already. One more would make the day.
+4 people starred it already. One more would make the day.
 
 [Star on GitHub](https://github.com/m-uvex/expressive-readme)
 
 ## At a glance
 
-- **Stars earned**: 2
+- **Stars earned**: 4
 - **Forks**: 0
 - **Open issues**: 0
 
 ### Languages
 
-- JavaScript: 58.5%
-- TypeScript: 37.6%
+- JavaScript: 58.7%
+- TypeScript: 37.4%
 - CSS: 3.1%
 - HTML: 0.8%
 
